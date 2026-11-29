@@ -23,7 +23,7 @@ Built for [Omarchy](https://omarchy.org) (Arch Linux + Hyprland); it uses Hyprla
 - **FX ROUTING** — drag cables from DECK OUT through the effect units to MIX IN. The signal follows the cables from DECK OUT, so cable order is effect order; units it doesn't reach are bypassed. Patch OTHER APPS into Ducking's SC IN and your music dips whenever another app plays (a call, a video), then comes back — a real sidechain.
 - **EQ patch bay** — one cable per band; plug it into a level jack (+12 to −12 dB).
 
-**RACK** (top rail) lets you reorder and hide units, pick faceplate colors, load factory patches (Clean, Slowed + Reverb, Nightcore, Lo-fi Study, Night Drive, Club, Work Mode) or save your own, and map a **USB MIDI controller** with MIDI LEARN: click a knob, turn a knob on your controller, done.
+**BYPASS** (top rail) plays the track exactly as it was mixed: EQ, effects, speed and ducking off in one press, with your settings kept for when you press it again. **RACK** (top rail) also has *Reset to clean* (with Undo) and lets you reorder and hide units, pick faceplate colors, load factory patches (Clean, Slowed + Reverb, Nightcore, Lo-fi Study, Night Drive, Club, Work Mode) or save your own, and map a **USB MIDI controller** with MIDI LEARN: click a knob, turn a knob on your controller, done.
 
 ## Where the music comes from
 

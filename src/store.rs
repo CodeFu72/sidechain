@@ -32,11 +32,13 @@ pub struct Settings {
     pub idle_slide: bool,
     /// How long "stepped away" is, in seconds (30 or more).
     pub idle_secs: f64,
+    /// BYPASS: play the track as mixed (EQ, effects, speed and ducking off; their settings kept).
+    pub bypass: bool,
 }
 
 impl Default for Settings {
     fn default() -> Self {
-        Settings { volume: 70.0, eq: [0.0; 6], cookie_source: String::new(), panel_share: 0.32, artists_dir: String::new(), source: String::new(), remote_player: String::new(), info_source: "auto".into(), fx: serde_json::Value::Null, rack: serde_json::Value::Null, patches: serde_json::Value::Null, midi: serde_json::Value::Null, idle_slide: false, idle_secs: 120.0 }
+        Settings { volume: 70.0, eq: [0.0; 6], cookie_source: String::new(), panel_share: 0.32, artists_dir: String::new(), source: String::new(), remote_player: String::new(), info_source: "auto".into(), fx: serde_json::Value::Null, rack: serde_json::Value::Null, patches: serde_json::Value::Null, midi: serde_json::Value::Null, idle_slide: false, idle_secs: 120.0, bypass: false }
     }
 }
 

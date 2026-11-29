@@ -32,9 +32,15 @@ button { font:inherit; color:inherit; }
 .brand { font:900 11px/1 "Orbitron",sans-serif; letter-spacing:4px; color:#d9d6cf; text-shadow:0 1px 0 #000; }
 .brand b { color:var(--led); text-shadow:var(--glow); font-weight:900; }
 .railacts { display:flex; align-items:center; gap:7px; }
-#eng,#tofront,#rackbtn { all:unset; cursor:pointer; height:15px; padding:0 7px; border-radius:3px; display:flex; align-items:center; gap:4px; font:800 7.5px/1 "Orbitron",sans-serif; letter-spacing:1.4px; color:#d6d3cc;
+#eng,#tofront,#rackbtn,#bypass { all:unset; cursor:pointer; height:15px; padding:0 7px; border-radius:3px; display:flex; align-items:center; gap:4px; font:800 7.5px/1 "Orbitron",sans-serif; letter-spacing:1.4px; color:#d6d3cc;
   background:linear-gradient(180deg,#56595f,#2a2c30); box-shadow:0 0 0 1px #000,inset 0 1px 0 rgba(255,255,255,.25); }
-#eng:hover,#tofront:hover,#rackbtn:hover { color:var(--led); text-shadow:var(--glow); }
+#eng:hover,#tofront:hover,#rackbtn:hover,#bypass:hover { color:var(--led); text-shadow:var(--glow); }
+#bypass .led { width:6px; height:6px; }
+#bypass.on { color:#ffd9a0; box-shadow:0 0 0 1px #000,inset 0 1px 0 rgba(255,255,255,.25),0 0 10px rgba(255,170,60,.45); }
+#bypass.on .led { background:#ffb238; box-shadow:0 0 6px #ffb238,0 0 12px rgba(255,178,56,.6); }
+body.bypassed .mixer #knobs .kn:not(.big), body.bypassed .mixer #presets, body.bypassed .fxu #fxbody, body.bypassed .fxu #fxsel { opacity:.35; filter:grayscale(.9); }
+body.bypassed .mixer .stamp .sub::after, body.bypassed .fxu .stamp .sub::after { content:" · BYPASSED"; color:#ffb238; }
+#note .act { all:unset; cursor:pointer; margin-left:10px; padding:3px 9px; border-radius:3px; font:800 8px/1 "Orbitron",sans-serif; letter-spacing:1.2px; color:#141414; background:var(--led); }
 #eng svg,#tofront svg,#rackbtn svg { width:9px; height:9px; fill:currentColor; }
 #power { all:unset; cursor:pointer; width:17px; height:17px; border-radius:50%; display:grid; place-items:center;
   background:radial-gradient(circle at 40% 35%,#56585e,#1b1c1f 70%); box-shadow:0 0 0 1px #000,inset 0 1px 0 rgba(255,255,255,.25); }
@@ -359,6 +365,7 @@ body.remote #l-remote { display:block !important; }
 </style></head><body>
 <div id="rack"><div id="flip"><div class="face" id="front">
   <div class="rail"><span class="brand"><b>S</b>IDECHAIN</span><span class="railacts">
+    <button id="bypass" title="Bypass: hear the track as it was mixed (EQ, effects, speed and ducking off; your settings are kept)" aria-label="Bypass" aria-pressed="false"><span class="led"></span>BYPASS</button>
     <button id="rackbtn" class="railbtn" title="Rack: arrange units, colors, patches and MIDI" aria-label="Rack editor"><svg viewBox="0 0 24 24"><path d="M3 4h18v4H3zm0 6h18v4H3zm0 6h18v4H3z"/></svg>RACK</button>
     <button id="eng" title="Engineering: turn the rack around and patch the EQ with cables" aria-label="Engineering view"><svg viewBox="0 0 24 24"><path d="M22.7 19 13.6 9.9a6 6 0 0 0-7.7-7.7l3.9 3.9-2.8 2.8-3.9-3.9a6 6 0 0 0 7.7 7.7l9.1 9.1z"/></svg>ENGINEERING</button>
     <button id="power" title="Turn Sidechain off" aria-label="Turn Sidechain off"><svg viewBox="0 0 24 24"><path d="M11 2h2v10h-2zM6.3 5.3l1.4 1.4A7 7 0 1 0 16.3 6.7l1.4-1.4A9 9 0 1 1 6.3 5.3z"/></svg></button></span></div>
@@ -1119,6 +1126,8 @@ function drawPatches() {
     if (mine) { const del = el("button", "hw", "✕"); del.title = "Delete"; del.onclick = () => { delete patches[name]; send({cmd:"patches", v:patches}); drawPatches(); }; r.append(del); }
     box.append(r);
   };
+  const reset = el("div", "prow"), rn = el("span", "nm2", "Reset to clean"); rn.append(el("small", "", "flat EQ, no effects · undo"));
+  const rb = el("button", "hw", "RESET"); rb.onclick = () => { $("racked").classList.remove("open"); resetClean(); }; reset.append(rn, rb); box.append(reset);
   Object.entries(patches).forEach(([n, p]) => row(n, p, true));
   Object.entries(FACTORY).forEach(([n, p]) => row(n, p, false));
 }
@@ -1193,6 +1202,31 @@ function onMidi(list) {
   }
 }
 
+// ---- BYPASS: the track as it was mixed, one press away --------------------------------------------
+let bypassed = false;
+function setBypass(on, tell = true) {
+  bypassed = on;
+  $("bypass").classList.toggle("on", on); $("bypass").setAttribute("aria-pressed", on);
+  document.body.classList.toggle("bypassed", on);
+  if (tell) { send({cmd:"bypass", on}); window.sidechain.note(on ? "Bypass on: you're hearing the track as it was mixed. Your settings are kept." : "Bypass off: your EQ and effects are back."); }
+}
+$("bypass").onclick = () => setBypass(!bypassed);
+$("bypass").dataset.mid = "btn.bypass";
+BUTTONS["btn.bypass"] = ["Bypass", () => setBypass(!bypassed)];
+
+// Reset to clean, with an undo in case it was a mistake.
+function resetClean() {
+  const before = { eq:eqNow(), fx:JSON.parse(JSON.stringify(fx)) };
+  loadPatch(FACTORY["Clean"]);
+  if (bypassed) setBypass(false, true);
+  noteAction("Reset to clean: flat EQ, no effects.", "UNDO", () => loadPatch(before));
+}
+function noteAction(text, label, fn) {
+  const n = $("note"); n.textContent = text;
+  const b = el("button", "act", label); b.onclick = () => { fn(); n.classList.remove("on"); }; n.append(b);
+  n.classList.add("on"); clearTimeout(noteTimer); noteTimer = setTimeout(() => n.classList.remove("on"), 12000);
+}
+
 // ---- calls from Sidechain --------------------------------------------------------------------------
 window.sidechain = {
   now(s) {
@@ -1237,6 +1271,7 @@ window.sidechain = {
     if (s.patches && typeof s.patches === "object") patches = s.patches;
     if (s.midi && typeof s.midi === "object") midiMap = s.midi;
     idleSlide = !!s.idle_slide; idleSecs = Number(s.idle_secs) || 120;
+    setBypass(!!s.bypass, false);
     applyRack();
   },
   meter(m) { showMeter(m); },

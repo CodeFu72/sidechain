@@ -2,6 +2,7 @@
 
 ## 0.1.0-alpha.1 — first public release (2026-11-28)
 
+- BYPASS on the top rail: hear the track as it was mixed (EQ, effects, speed and ducking off; settings kept), mappable to a MIDI pad. RACK → Reset to clean, with Undo.
 - The rack opens only from the ♪ button by default. Sliding out when you step away is a switch under RACK → Behavior (30 s, 2, 5 or 15 minutes).
 
 

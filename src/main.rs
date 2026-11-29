@@ -141,6 +141,17 @@ fn demo_info() -> serde_json::Value {
     })
 }
 
+/// Send the EQ, effects and speed to mpv, or nothing at all while BYPASS is on.
+fn apply_sound(p: &player::Player, set: &store::Settings) {
+    if set.bypass {
+        p.set_filter("");
+        p.set_speed(1.0);
+    } else {
+        p.set_filter(&logic::audio_filter(&set.eq, &set.fx));
+        p.set_speed(logic::speed_of(&set.fx));
+    }
+}
+
 /// What the setup unit needs to show.
 fn setup_info(settings: &store::Settings, remote: &remote::Remote) -> serde_json::Value {
     serde_json::json!({
@@ -199,8 +210,7 @@ fn activate(app: &gtk4::Application, summon: Rc<Cell<bool>>) {
     });
     {
         let set = settings.borrow();
-        player.set_filter(&logic::audio_filter(&set.eq, &set.fx));
-        player.set_speed(logic::speed_of(&set.fx));
+        apply_sound(&player, &set);
     }
     let ducker = duck::watch();
     ducker.enabled.store(logic::duck_of(&settings.borrow().fx).0, Ordering::Relaxed);
@@ -260,7 +270,7 @@ fn activate(app: &gtk4::Application, summon: Rc<Cell<bool>>) {
             match m["cmd"].as_str().unwrap_or("") {
                 "ready" => {
                     let set = st.borrow();
-                    call(&w, "settings", &[serde_json::json!({ "volume": set.volume, "eq": set.eq, "fx": set.fx, "rack": set.rack, "patches": set.patches, "midi": set.midi, "idle_slide": set.idle_slide, "idle_secs": set.idle_secs })]);
+                    call(&w, "settings", &[serde_json::json!({ "volume": set.volume, "eq": set.eq, "fx": set.fx, "rack": set.rack, "patches": set.patches, "midi": set.midi, "idle_slide": set.idle_slide, "idle_secs": set.idle_secs, "bypass": set.bypass })]);
                     call(&w, "setup", &[setup_info(&set, &r), serde_json::json!(needs_setup)]);
                     call(&w, "list", &[serde_json::json!("liked"), serde_json::json!(*l.borrow())]);
                     if !pl.borrow().is_empty() {
@@ -292,15 +302,14 @@ fn activate(app: &gtk4::Application, summon: Rc<Cell<bool>>) {
                     if let Ok(values) = serde_json::from_value::<[f64; 6]>(m["v"].clone()) {
                         let mut set = st.borrow_mut();
                         set.eq = values;
-                        p.set_filter(&logic::audio_filter(&set.eq, &set.fx));
+                        apply_sound(&p, &set);
                         store::save(&set);
                     }
                 }
                 "fx" => {
                     let mut set = st.borrow_mut();
                     set.fx = m["v"].clone();
-                    p.set_filter(&logic::audio_filter(&set.eq, &set.fx));
-                    p.set_speed(logic::speed_of(&set.fx));
+                    apply_sound(&p, &set);
                     dk.enabled.store(logic::duck_of(&set.fx).0, Ordering::Relaxed);
                     store::save(&set);
                 }
@@ -315,6 +324,12 @@ fn activate(app: &gtk4::Application, summon: Rc<Cell<bool>>) {
                     store::save(&set);
                 }
                 "meters" => mtr.set(m["on"].as_bool().unwrap_or(false)),
+                "bypass" => {
+                    let mut set = st.borrow_mut();
+                    set.bypass = m["on"].as_bool().unwrap_or(false);
+                    apply_sound(&p, &set);
+                    store::save(&set);
+                }
                 "idle" => {
                     let mut set = st.borrow_mut();
                     set.idle_slide = m["on"].as_bool().unwrap_or(false);
@@ -596,7 +611,7 @@ fn activate(app: &gtk4::Application, summon: Rc<Cell<bool>>) {
         // are only checked while ducking is patched in and Sidechain is playing.
         {
             let (patched, depth, release) = logic::duck_of(&swap_settings.borrow().fx);
-            let on = patched && !remote_mode && playing_now;
+            let on = patched && !remote_mode && playing_now && !swap_settings.borrow().bypass;
             tick_duck.enabled.store(on, Ordering::Relaxed);
             let others = on && !remote_mode && tick_duck.others.load(Ordering::Relaxed);
             let g = if on || tick_gain.get() < 1.0 { logic::duck_step(tick_gain.get(), others, depth, release, 0.25) } else { 1.0 };
