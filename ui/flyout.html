@@ -1,0 +1,1270 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Sidechain</title>
+<style>
+@font-face { font-family:"Orbitron"; src:url("/*ORBITRON*/"); font-weight:400 900; }
+@font-face { font-family:"Space Grotesk"; src:url("/*GROTESK*/"); font-weight:300 700; }
+:root {
+  --led:#ffb238; --led2:#ff5f8a; --lcd:#070a08; --lcdtext:#e9ffe6; --ok:#7de38a; --warn:#ff5a4f;
+  --ear:16px;
+  --silk:#e9e6df; --silk-dim:rgba(233,230,223,.55);
+  --glow:0 0 6px color-mix(in srgb,var(--led) 80%,transparent),0 0 14px color-mix(in srgb,var(--led) 45%,transparent);
+}
+* { box-sizing:border-box; -webkit-user-select:none; }
+html,body { margin:0; height:100%; overflow:hidden; background:#121315; }
+body { color:var(--silk); font:13px/1.35 "Space Grotesk",system-ui,sans-serif; }
+button { font:inherit; color:inherit; }
+:focus-visible { outline:2px solid var(--led); outline-offset:2px; }
+
+/* ---- the rack frame -------------------------------------------------------------------------- */
+#rack { position:absolute; inset:0; overflow:hidden; perspective:1600px; background:#0b0c0d; }
+#flip { position:absolute; inset:0; }
+#flip.turn-out { animation:turnout .26s ease-in forwards; }
+#flip.turn-in { animation:turnin .3s ease-out; }
+@keyframes turnout { to { transform:rotateY(90deg) scale(.96); filter:brightness(.55); } }
+@keyframes turnin { from { transform:rotateY(-90deg) scale(.96); filter:brightness(.55); } }
+.face { position:absolute; inset:0; display:flex; flex-direction:column; gap:2px; overflow:hidden;
+  background:repeating-linear-gradient(180deg,#0d0e10 0 2px,#151619 2px 4px); }
+.rail { flex:none; height:22px; position:relative; display:flex; align-items:center; justify-content:space-between; padding:0 10px 0 12px;
+  background:linear-gradient(180deg,#45484f,#2a2c31 55%,#1f2024); box-shadow:inset 0 1px 0 rgba(255,255,255,.22),inset 0 -1px 0 rgba(0,0,0,.6); }
+.rail.bottom { height:12px; }
+.rail .holes { position:absolute; left:50%; top:50%; transform:translate(-50%,-50%); display:flex; gap:22px; }
+.rail .holes i { width:9px; height:5px; border-radius:3px; background:#0a0a0b; box-shadow:inset 0 1px 2px #000,0 1px 0 rgba(255,255,255,.12); }
+.brand { font:900 11px/1 "Orbitron",sans-serif; letter-spacing:4px; color:#d9d6cf; text-shadow:0 1px 0 #000; }
+.brand b { color:var(--led); text-shadow:var(--glow); font-weight:900; }
+.railacts { display:flex; align-items:center; gap:7px; }
+#eng,#tofront,#rackbtn { all:unset; cursor:pointer; height:15px; padding:0 7px; border-radius:3px; display:flex; align-items:center; gap:4px; font:800 7.5px/1 "Orbitron",sans-serif; letter-spacing:1.4px; color:#d6d3cc;
+  background:linear-gradient(180deg,#56595f,#2a2c30); box-shadow:0 0 0 1px #000,inset 0 1px 0 rgba(255,255,255,.25); }
+#eng:hover,#tofront:hover,#rackbtn:hover { color:var(--led); text-shadow:var(--glow); }
+#eng svg,#tofront svg,#rackbtn svg { width:9px; height:9px; fill:currentColor; }
+#power { all:unset; cursor:pointer; width:17px; height:17px; border-radius:50%; display:grid; place-items:center;
+  background:radial-gradient(circle at 40% 35%,#56585e,#1b1c1f 70%); box-shadow:0 0 0 1px #000,inset 0 1px 0 rgba(255,255,255,.25); }
+#power svg { width:10px; height:10px; fill:var(--warn); filter:drop-shadow(0 0 3px var(--warn)); }
+#power:hover svg { fill:#fff; }
+
+.unit { position:relative; flex:none; padding:7px calc(var(--ear) + 7px) 9px; border-radius:2px;
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.18),inset 0 -2px 0 rgba(0,0,0,.45),0 2px 4px rgba(0,0,0,.6); }
+/* rack ears, each with two screws */
+.unit::before,.unit::after { content:""; position:absolute; top:0; bottom:0; width:var(--ear);
+  background:radial-gradient(circle at 50% 13px,#c9ccd2 0 2px,#6e7178 2.6px,#2a2b2f 4.2px,transparent 4.8px),
+             radial-gradient(circle at 50% calc(100% - 13px),#c9ccd2 0 2px,#6e7178 2.6px,#2a2b2f 4.2px,transparent 4.8px),
+             linear-gradient(90deg,rgba(0,0,0,.35),rgba(255,255,255,.06) 40%,rgba(0,0,0,.4)); }
+.unit::before { left:0; border-right:1px solid rgba(0,0,0,.45); }
+.unit::after { right:0; border-left:1px solid rgba(0,0,0,.45); }
+.stamp { display:flex; align-items:center; justify-content:space-between; margin-bottom:6px; font:700 8.5px/1 "Orbitron",sans-serif; letter-spacing:2px; text-transform:uppercase; }
+.stamp .model { font-weight:900; letter-spacing:2.6px; }
+.stamp .sub { opacity:.62; letter-spacing:1.6px; }
+.brushed { background-image:repeating-linear-gradient(90deg,rgba(255,255,255,.035) 0 1px,transparent 1px 3px),var(--face); }
+
+/* LEDs */
+.led { display:inline-block; width:7px; height:7px; border-radius:50%; background:#2a1a10; box-shadow:inset 0 1px 1px rgba(0,0,0,.8); flex:none; }
+.led.on { background:var(--led); box-shadow:var(--glow),inset 0 -1px 1px rgba(0,0,0,.3); }
+.led.green.on { background:var(--ok); box-shadow:0 0 6px var(--ok),0 0 12px color-mix(in srgb,var(--ok) 50%,transparent); }
+.led.red.on { background:var(--warn); box-shadow:0 0 6px var(--warn),0 0 12px color-mix(in srgb,var(--warn) 50%,transparent); }
+
+/* LCD glass */
+.lcd { position:relative; border-radius:4px; overflow:hidden; color:var(--lcdtext);
+  background:radial-gradient(120% 140% at 30% 0%,color-mix(in srgb,var(--led) 9%,var(--lcd)),var(--lcd) 60%);
+  box-shadow:inset 0 2px 6px rgba(0,0,0,.9),inset 0 0 0 1px rgba(0,0,0,.9),0 1px 0 rgba(255,255,255,.14); }
+.lcd::after { content:""; position:absolute; inset:0; pointer-events:none;
+  background:repeating-linear-gradient(180deg,rgba(255,255,255,.025) 0 1px,transparent 1px 3px),linear-gradient(160deg,rgba(255,255,255,.07),transparent 38%); }
+.digits { font:600 11px/1 "Orbitron",sans-serif; letter-spacing:1px; font-variant-numeric:tabular-nums; color:var(--led); text-shadow:var(--glow); }
+
+/* hardware buttons */
+.hw { all:unset; cursor:pointer; display:grid; place-items:center; border-radius:5px; color:#cfd0d4;
+  background:linear-gradient(180deg,#4a4d54,#2c2e33 60%,#25272b); box-shadow:0 0 0 1px #08090a,inset 0 1px 0 rgba(255,255,255,.22),0 2px 3px rgba(0,0,0,.6);
+  transition:transform .08s,filter .15s; }
+.hw:hover { filter:brightness(1.18); }
+.hw:active { transform:translateY(1px); box-shadow:0 0 0 1px #08090a,inset 0 2px 4px rgba(0,0,0,.6); }
+.hw svg { width:15px; height:15px; fill:currentColor; }
+.hw.lit { color:var(--led); text-shadow:var(--glow); }
+.hw.lit svg { filter:drop-shadow(0 0 4px var(--led)); }
+
+/* ---- DECK: now playing ---------------------------------------------------------------------- */
+.deck { --face:linear-gradient(180deg,#34373e,#26282d); }
+.deck .stamp { color:var(--silk); }
+#screen { display:grid; grid-template-columns:62px 1fr; gap:9px; padding:8px 9px 7px; }
+#art { width:62px; height:62px; border-radius:3px; background:linear-gradient(135deg,#1f2a22,#0b0f0c); background-size:cover; background-position:center; position:relative;
+  box-shadow:0 0 0 1px rgba(0,0,0,.8),0 0 10px color-mix(in srgb,var(--led) 22%,transparent); }
+#art.note::after { content:"♪"; position:absolute; inset:0; display:grid; place-items:center; font-size:26px; color:var(--led); text-shadow:var(--glow); }
+#meta { min-width:0; display:flex; flex-direction:column; gap:3px; }
+#title { font-size:13.5px; font-weight:700; line-height:1.2; display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden; text-shadow:0 0 8px color-mix(in srgb,var(--lcdtext) 30%,transparent); }
+#artist { font-size:11.5px; opacity:.72; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+#readout { margin-top:auto; display:flex; align-items:center; gap:7px; }
+#readout .digits { font-size:10px; }
+#bpm { margin-left:auto; display:flex; align-items:center; gap:5px; }
+#beat.on { animation:beat var(--period,.5s) steps(1,end) infinite; animation-delay:var(--delay,0s); }
+@keyframes beat { 0% { background:var(--led); box-shadow:var(--glow); } 22% { background:#2a1a10; box-shadow:inset 0 1px 1px rgba(0,0,0,.8); } }
+#seek { grid-column:1 / -1; position:relative; height:12px; cursor:pointer; touch-action:none; display:flex; gap:2px; align-items:center; margin-top:2px; }
+#seek i { flex:1; height:6px; border-radius:1px; background:color-mix(in srgb,var(--led) 14%,#0f120f); }
+#seek i.on { background:var(--led); box-shadow:0 0 5px color-mix(in srgb,var(--led) 70%,transparent); }
+#transport { display:grid; grid-template-columns:repeat(2,34px) 1fr repeat(2,34px); gap:7px; align-items:center; margin-top:8px; }
+#transport .hw { height:28px; }
+#play { height:32px !important; font:800 9px/1 "Orbitron",sans-serif; letter-spacing:2px; gap:6px; display:flex !important; justify-content:center;
+  background:linear-gradient(180deg,color-mix(in srgb,var(--led) 70%,#fff 10%),color-mix(in srgb,var(--led) 70%,#000) 90%) !important; color:#141414 !important;
+  box-shadow:0 0 0 1px #08090a,inset 0 1px 0 rgba(255,255,255,.55),0 0 14px color-mix(in srgb,var(--led) 45%,transparent) !important; }
+#play svg { width:15px; height:15px; }
+
+/* ---- MIXER: knobs ---------------------------------------------------------------------------- */
+.mixer { --face:linear-gradient(180deg,#c6c9cf,#a3a7ae 55%,#959aa1); color:#1b1c1f; }
+.mixer .stamp { color:#1b1c1f; }
+.mixer .stamp .sub { opacity:.7; }
+#knobs { display:grid; grid-template-columns:62px repeat(6,1fr); align-items:end; gap:2px; }
+.kn { display:flex; flex-direction:column; align-items:center; gap:1px; cursor:ns-resize; touch-action:none; outline:none; border-radius:6px; }
+.kn:focus-visible { box-shadow:0 0 0 2px var(--led); }
+.kn svg { width:38px; height:38px; overflow:visible; }
+.kn.big svg { width:56px; height:56px; }
+.kn .val { font:700 8.5px/1 "Orbitron",sans-serif; color:var(--led); background:#101113; border-radius:2px; padding:2px 3px; min-width:30px; text-align:center;
+  text-shadow:var(--glow); box-shadow:inset 0 1px 2px #000,0 1px 0 rgba(255,255,255,.5); font-variant-numeric:tabular-nums; }
+.kn .lab { font:800 7.5px/1 "Orbitron",sans-serif; letter-spacing:.8px; text-transform:uppercase; color:#202125; margin-top:2px; white-space:nowrap; }
+.kn .arc-bg { fill:none; stroke:#3b3d42; stroke-width:5; stroke-linecap:round; }
+.kn .arc { fill:none; stroke:var(--led); stroke-width:5; stroke-linecap:round; filter:drop-shadow(0 0 2.5px var(--led)); }
+.kn .tick { stroke:#2b2d31; stroke-width:1.6; }
+#presets { display:flex; gap:4px; margin-top:8px; }
+#presets button { all:unset; flex:1; cursor:pointer; text-align:center; padding:5px 0 4px; border-radius:3px; font:800 7.5px/1 "Orbitron",sans-serif; letter-spacing:1px; text-transform:uppercase;
+  color:#202125; background:linear-gradient(180deg,#e3e5e9,#b9bcc2); box-shadow:0 0 0 1px rgba(0,0,0,.55),inset 0 1px 0 #fff,0 1px 2px rgba(0,0,0,.35); position:relative; }
+#presets button::before { content:""; display:block; width:12px; height:3px; margin:0 auto 4px; border-radius:2px; background:#5b5e64; box-shadow:inset 0 1px 1px rgba(0,0,0,.5); }
+#presets button.on::before { background:var(--led); box-shadow:var(--glow); }
+#presets button:active { transform:translateY(1px); }
+
+/* ---- INFO unit ------------------------------------------------------------------------------- */
+.info { --face:linear-gradient(180deg,#6b1f27,#4a141a 60%,#3d1015); }
+.info .stamp { color:#f3dfc9; }
+#inforow { display:grid; grid-template-columns:auto 1fr; gap:8px; align-items:stretch; }
+#infobtn { all:unset; cursor:pointer; display:flex; align-items:center; gap:8px; padding:0 12px; height:34px; border-radius:5px;
+  font:900 9.5px/1 "Orbitron",sans-serif; letter-spacing:2px; color:#2b0b0e;
+  background:linear-gradient(180deg,#f7e3c4,#d9b98c 60%,#c9a676); box-shadow:0 0 0 1px #1a0507,inset 0 1px 0 #fff,0 2px 4px rgba(0,0,0,.6); }
+#infobtn:hover { filter:brightness(1.08); }
+#infobtn:active { transform:translateY(1px); }
+#infobtn .led { width:8px; height:8px; }
+#infostat { display:flex; align-items:center; padding:0 9px; font:600 9.5px/1.25 "Orbitron",sans-serif; letter-spacing:.6px; color:var(--led); text-shadow:var(--glow); min-width:0; }
+#infostat span { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+#infostat.busy span::after { content:""; animation:dots 1.2s steps(4,end) infinite; display:inline-block; width:1.4em; text-align:left; }
+@keyframes dots { 0% { content:""; } 25% { content:"."; } 50% { content:".."; } 75% { content:"..."; } }
+
+/* ---- LIBRARY --------------------------------------------------------------------------------- */
+.library { --face:linear-gradient(180deg,#26313c,#1b232c); flex:1; min-height:0; display:flex; flex-direction:column; }
+.library .stamp { color:#cfe0ee; }
+#tabs { display:grid; grid-template-columns:repeat(3,1fr); gap:5px; }
+#tabs .hw { height:24px; font:800 8.5px/1 "Orbitron",sans-serif; letter-spacing:1.6px; text-transform:uppercase; display:flex; gap:6px; justify-content:center; }
+#tabs .hw .led { width:6px; height:6px; }
+#q { -webkit-user-select:text; display:none; margin-top:6px; padding:7px 10px; font:12.5px "Space Grotesk",sans-serif; border:0; outline:none; color:var(--lcdtext); caret-color:var(--led); }
+#q:focus { box-shadow:inset 0 2px 6px rgba(0,0,0,.9),inset 0 0 0 1px color-mix(in srgb,var(--led) 70%,transparent),0 0 10px color-mix(in srgb,var(--led) 30%,transparent); }
+#q.on { display:block; }
+#q::placeholder { color:color-mix(in srgb,var(--lcdtext) 40%,transparent); }
+#listwrap { flex:1; min-height:0; margin-top:6px; display:flex; }
+.list { flex:1; min-height:0; overflow-y:auto; padding:4px; scrollbar-width:thin; scrollbar-color:color-mix(in srgb,var(--led) 45%,#222) transparent; display:none; }
+.list.on { display:block; }
+.row { display:flex; align-items:center; gap:8px; padding:4px 6px; border-radius:3px; cursor:pointer; content-visibility:auto; contain-intrinsic-size:auto 38px; }
+.row:hover { background:color-mix(in srgb,var(--led) 12%,transparent); }
+.row.playing { background:color-mix(in srgb,var(--led) 20%,transparent); }
+.row.playing .rt { color:var(--led); text-shadow:var(--glow); }
+.row.playing .rt::before { content:"▶ "; }
+.thumb { width:30px; height:30px; flex:none; border-radius:2px; object-fit:cover; background:#151a16; filter:saturate(.85); }
+.rt { min-width:0; flex:1; font-size:12px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.empty { padding:22px 8px; text-align:center; font-size:12px; opacity:.65; }
+
+/* ---- ARTIST INFO: a display that drops down over the library ---------------------------------- */
+#sheet { position:absolute; left:0; right:0; top:24px; bottom:0; z-index:5; display:flex; flex-direction:column; padding:8px calc(var(--ear) + 7px) 10px;
+  --face:linear-gradient(180deg,#3a1217,#24090c); background-image:repeating-linear-gradient(90deg,rgba(255,255,255,.03) 0 1px,transparent 1px 3px),var(--face);
+  box-shadow:0 -6px 18px rgba(0,0,0,.7),inset 0 1px 0 rgba(255,255,255,.18); transform:translateY(102%); transition:transform .42s cubic-bezier(.22,1,.36,1); }
+#sheet.open { transform:none; }
+#sheet::before,#sheet::after { content:""; position:absolute; top:0; bottom:0; width:var(--ear);
+  background:radial-gradient(circle at 50% 13px,#c9ccd2 0 2px,#6e7178 2.6px,#2a2b2f 4.2px,transparent 4.8px),radial-gradient(circle at 50% calc(100% - 13px),#c9ccd2 0 2px,#6e7178 2.6px,#2a2b2f 4.2px,transparent 4.8px),linear-gradient(90deg,rgba(0,0,0,.35),rgba(255,255,255,.06) 40%,rgba(0,0,0,.4)); }
+#sheet::before { left:0; } #sheet::after { right:0; }
+#sheet .stamp { color:#f3dfc9; }
+#sheet .stamp .acts { display:flex; gap:5px; }
+#sheet .stamp .hw { width:24px; height:20px; }
+#sheet .stamp .hw svg { width:12px; height:12px; }
+#ihead { padding:8px 10px; }
+#iname { font:800 15px/1.15 "Space Grotesk",sans-serif; color:var(--lcdtext); text-shadow:0 0 8px color-mix(in srgb,var(--lcdtext) 35%,transparent); }
+#itag { font-size:11px; opacity:.7; margin-top:2px; }
+#itabs { display:grid; grid-template-columns:repeat(4,1fr); gap:4px; margin:6px 0; }
+#itabs .hw { height:22px; font:800 7.5px/1 "Orbitron",sans-serif; letter-spacing:1.2px; text-transform:uppercase; }
+#ibody { flex:1; min-height:0; overflow-y:auto; padding:12px 14px; font-size:13.5px; line-height:1.6; outline:none; -webkit-user-select:text; scrollbar-width:thin; scrollbar-color:color-mix(in srgb,var(--led) 45%,#222) transparent; }
+#ibody p { margin:0 0 8px; }
+#ibody .song { display:flex; align-items:center; gap:8px; padding:5px 6px; border-radius:3px; cursor:pointer; -webkit-user-select:none; }
+#ibody .song:hover { background:color-mix(in srgb,var(--led) 14%,transparent); }
+#ibody .song .n { font:700 9px/1 "Orbitron",sans-serif; color:var(--led); text-shadow:var(--glow); width:16px; }
+#ibody .song .y { margin-left:auto; font:600 9px/1 "Orbitron",sans-serif; opacity:.6; }
+#ibody .song .go { font-size:10px; color:var(--led); opacity:0; }
+#ibody .song:hover .go { opacity:1; }
+#ibody .src { display:block; padding:5px 6px; border-radius:3px; cursor:pointer; color:color-mix(in srgb,var(--led) 80%,#fff); text-decoration:underline; text-underline-offset:2px; word-break:break-word; -webkit-user-select:none; }
+#ibody .src:hover { background:color-mix(in srgb,var(--led) 12%,transparent); }
+#ibody .fine { font-size:10.5px; opacity:.55; margin-top:6px; }
+#ibody .hint { font-size:11px; opacity:.6; margin-bottom:6px; }
+#keys { margin-top:6px; text-align:center; font:700 7.5px/1 "Orbitron",sans-serif; letter-spacing:1.2px; color:#f3dfc9; opacity:.55; }
+
+/* ---- the rear panel ------------------------------------------------------------------------ */
+#back { display:none; }
+#flip.rear #front { display:none; }
+#flip.rear #back { display:flex; }
+.rear { --face:linear-gradient(180deg,#2a2c30,#1d1e21); color:#cfcdc7; }
+.rear .stamp { color:#cfcdc7; }
+.vents { display:flex; gap:5px; }
+.vents i { flex:1; height:22px; border-radius:3px; background:#0a0a0b; box-shadow:inset 0 2px 3px #000,0 1px 0 rgba(255,255,255,.08); }
+.jack { position:relative; width:22px; height:22px; border-radius:50%; flex:none;
+  background:radial-gradient(circle,#050505 0 4px,#4a4c52 4.6px 6px,#9a9da3 6.6px 8.5px,#3c3e43 9px 10px,#1a1b1d 10.5px); box-shadow:0 1px 0 rgba(255,255,255,.12),0 2px 4px rgba(0,0,0,.6); }
+.jack.hot { box-shadow:0 0 0 2px var(--led),0 0 14px var(--led); }
+.jl { font:800 7.5px/1 "Orbitron",sans-serif; letter-spacing:.6px; text-transform:uppercase; text-align:center; white-space:nowrap; }
+.rearrow { display:flex; align-items:center; gap:10px; }
+.sticker { margin-left:auto; padding:4px 7px; border-radius:2px; background:#e9e4d6; color:#1b1b1b; font:700 7px/1.3 "Orbitron",sans-serif; letter-spacing:.6px; transform:rotate(-1.5deg); box-shadow:0 1px 2px rgba(0,0,0,.5); }
+.port { width:30px; height:22px; border-radius:3px; background:linear-gradient(180deg,#111,#000); box-shadow:inset 0 0 0 2px #5b5e64,inset 0 3px 0 4px #111; position:relative; }
+.port::after { content:""; position:absolute; left:8px; right:8px; bottom:4px; height:4px; background:#b8a046; border-radius:1px; }
+#patch { min-height:330px; display:flex; flex-direction:column; }
+#bay { position:relative; overflow:hidden; flex:1; min-height:0; margin-top:4px; border-radius:4px; background:linear-gradient(180deg,#17181b,#121315); box-shadow:inset 0 2px 8px rgba(0,0,0,.85),0 1px 0 rgba(255,255,255,.1); }
+#bands,#levels { position:absolute; left:8px; right:8px; display:flex; justify-content:space-between; }
+#bands { top:12px; }
+#levels { bottom:26px; }
+.bj,.lj { display:flex; flex-direction:column; align-items:center; gap:4px; }
+.bj .rv { font:700 8px/1 "Orbitron",sans-serif; color:var(--led); text-shadow:var(--glow); background:#08090a; border-radius:2px; padding:2px 3px; min-width:26px; text-align:center; }
+#cables { position:absolute; inset:0; width:100%; height:100%; overflow:visible; pointer-events:none; }
+#cables .plug { pointer-events:all; cursor:grab; }
+#cables .plug:active { cursor:grabbing; }
+#bayhint { position:absolute; left:0; right:0; bottom:7px; text-align:center; font:700 7.5px/1 "Orbitron",sans-serif; letter-spacing:1.2px; opacity:.5; }
+.legend { display:flex; justify-content:space-between; font:700 7px/1 "Orbitron",sans-serif; letter-spacing:1px; opacity:.6; margin-top:6px; }
+
+/* ---- SETUP: first run and changing the music source ------------------------------------------ */
+#setup { position:absolute; left:0; right:0; top:24px; bottom:0; z-index:6; display:flex; flex-direction:column; gap:7px; padding:8px calc(var(--ear) + 7px) 10px;
+  --face:linear-gradient(180deg,#1f3a3a,#122424); background-image:repeating-linear-gradient(90deg,rgba(255,255,255,.03) 0 1px,transparent 1px 3px),var(--face);
+  box-shadow:0 -6px 18px rgba(0,0,0,.7),inset 0 1px 0 rgba(255,255,255,.18); transform:translateY(102%); transition:transform .42s cubic-bezier(.22,1,.36,1); overflow-y:auto; scrollbar-width:none; }
+#setup.open { transform:none; }
+#setup [hidden] { display:none !important; }
+#setup::before,#setup::after { content:""; position:absolute; top:0; bottom:0; width:var(--ear);
+  background:radial-gradient(circle at 50% 13px,#c9ccd2 0 2px,#6e7178 2.6px,#2a2b2f 4.2px,transparent 4.8px),linear-gradient(90deg,rgba(0,0,0,.35),rgba(255,255,255,.06) 40%,rgba(0,0,0,.4)); }
+#setup::before { left:0; } #setup::after { right:0; }
+#setup .stamp { color:#d6efe9; margin-bottom:0; }
+#setup .stamp .hw { width:24px; height:20px; } #setup .stamp .hw svg { width:12px; height:12px; }
+.step { font:800 8px/1 "Orbitron",sans-serif; letter-spacing:1.6px; color:#d6efe9; margin-top:3px; display:flex; align-items:center; gap:6px; }
+.step b { display:grid; place-items:center; width:15px; height:15px; border-radius:50%; background:#d6efe9; color:#122424; font-size:8px; }
+.panel { padding:8px 10px; font-size:12px; line-height:1.4; }
+.dep { display:flex; align-items:center; gap:8px; padding:2px 0; }
+.dep .what { flex:1; } .dep .what small { opacity:.6; }
+.dep code { font:600 10px/1 "Orbitron",sans-serif; color:var(--led); }
+.choices { display:flex; flex-wrap:wrap; gap:5px; }
+.choices .hw { height:26px; padding:0 10px; font:800 8px/1 "Orbitron",sans-serif; letter-spacing:1.2px; text-transform:uppercase; }
+.choices .hw[disabled] { opacity:.35; pointer-events:none; }
+.big2 { display:grid; grid-template-columns:1fr 1fr; gap:6px; }
+.big2 .hw { height:38px; flex-direction:column; gap:3px; display:flex; font:900 8.5px/1 "Orbitron",sans-serif; letter-spacing:1.4px; }
+.big2 .hw small { font:500 9.5px/1 "Space Grotesk",sans-serif; letter-spacing:0; opacity:.7; text-transform:none; }
+#sstat { display:flex; align-items:center; gap:7px; padding:7px 10px; min-height:30px; font-size:11.5px; line-height:1.35; }
+#sstat .led { flex:none; }
+.fine2 { font-size:10.5px; line-height:1.4; color:#d6efe9; opacity:.7; }
+#sgo { all:unset; cursor:pointer; text-align:center; padding:10px 0; border-radius:5px; font:900 10px/1 "Orbitron",sans-serif; letter-spacing:3px; color:#0e1d1d;
+  background:linear-gradient(180deg,color-mix(in srgb,var(--ok) 80%,#fff),color-mix(in srgb,var(--ok) 70%,#000)); box-shadow:0 0 0 1px #000,inset 0 1px 0 rgba(255,255,255,.5),0 0 14px color-mix(in srgb,var(--ok) 40%,transparent); }
+#sgo[disabled] { filter:grayscale(1) brightness(.6); pointer-events:none; box-shadow:0 0 0 1px #000; }
+/* Remote mode: the EQ only works on Sidechain's own audio, and the library becomes a player picker. */
+body.remote .mixer #knobs .kn:not(.big), body.remote .mixer #presets, body.remote .fxu #fxbody { opacity:.28; pointer-events:none; filter:grayscale(1); }
+body.remote .fxu .stamp .sub::after { content:" · YouTube Music only"; }
+
+/* ---- VU-2: meters ------------------------------------------------------------------------------ */
+.meters { --face:linear-gradient(180deg,#34373e,#26282d); }
+.meters .stamp { color:var(--silk); }
+#mtrs { display:grid; grid-template-columns:150px 1fr; gap:8px; align-items:stretch; }
+#vu { position:relative; height:84px; border-radius:4px; overflow:hidden;
+  background:radial-gradient(130% 120% at 50% 100%,#f3e6c2,#e2cf9c 60%,#c8b27a); box-shadow:inset 0 2px 6px rgba(0,0,0,.6),inset 0 0 0 1px #000,0 1px 0 rgba(255,255,255,.14); }
+#vu svg { position:absolute; inset:0; width:100%; height:100%; }
+#needle { transform-origin:75px 104px; transition:transform .09s linear; }
+#vu .lbl { position:absolute; left:0; right:0; bottom:5px; text-align:center; font:900 9px/1 "Orbitron",sans-serif; letter-spacing:3px; color:#3a2a10; }
+#pk { position:absolute; right:7px; top:7px; width:7px; height:7px; border-radius:50%; background:#4a1410; box-shadow:inset 0 1px 1px #000; }
+#pk.on { background:#ff3b2f; box-shadow:0 0 8px #ff3b2f; }
+#spec { display:grid; grid-template-columns:repeat(8,1fr); gap:3px; padding:6px 6px 16px; position:relative; }
+#spec .col { position:relative; border-radius:1px; overflow:hidden;
+  background:repeating-linear-gradient(0deg,transparent 0 4px,#0b0c0d 4px 6px),linear-gradient(0deg,var(--led) 0 58%,#f2d24a 58% 80%,#ff4a3a 80% 100%); }
+#spec .col i { position:absolute; left:0; right:0; top:0; height:100%; background:color-mix(in srgb,var(--lcd) 92%,#000); transition:height .07s linear; }
+#spec .hz { position:absolute; left:6px; right:6px; bottom:3px; display:grid; grid-template-columns:repeat(8,1fr); gap:3px; font:700 6px/1 "Orbitron",sans-serif; text-align:center; opacity:.6; }
+
+/* ---- faceplate colors (RACK editor) --------------------------------------------------------- */
+.unit.fc { --face:var(--fc); }
+.unit.fc.light, .unit.fc.light .stamp, .unit.fc.light .kn .lab { color:#1b1c1f !important; }
+.unit.fc.dark, .unit.fc.dark .stamp, .unit.fc.dark .kn .lab { color:#ece8df !important; }
+.unit[hidden] { display:none !important; }
+
+/* ---- RACK editor ------------------------------------------------------------------------------ */
+#racked { position:absolute; left:0; right:0; top:24px; bottom:0; z-index:6; display:flex; flex-direction:column; gap:7px; padding:8px calc(var(--ear) + 7px) 10px;
+  --face:linear-gradient(180deg,#3a3d44,#22242a); background-image:repeating-linear-gradient(90deg,rgba(255,255,255,.03) 0 1px,transparent 1px 3px),var(--face);
+  box-shadow:0 -6px 18px rgba(0,0,0,.7),inset 0 1px 0 rgba(255,255,255,.18); transform:translateY(102%); transition:transform .42s cubic-bezier(.22,1,.36,1); overflow-y:auto; scrollbar-width:none; }
+#racked.open { transform:none; }
+#racked > *, #setup > * { flex:none; }
+#racked::before,#racked::after { content:""; position:absolute; top:0; bottom:0; width:var(--ear); background:linear-gradient(90deg,rgba(0,0,0,.35),rgba(255,255,255,.06) 40%,rgba(0,0,0,.4)); }
+#racked::before { left:0; } #racked::after { right:0; }
+#racked .stamp { color:var(--silk); margin-bottom:0; }
+#racked .stamp .hw { width:24px; height:20px; } #racked .stamp .hw svg { width:12px; height:12px; }
+.urow { display:grid; grid-template-columns:auto 1fr auto; gap:6px; align-items:center; padding:5px 8px; border-bottom:1px solid rgba(255,255,255,.06); }
+.urow:last-child { border-bottom:0; }
+.urow .nm { font:800 8px/1.2 "Orbitron",sans-serif; letter-spacing:1px; }
+.urow .nm small { display:block; font:500 10px/1.2 "Space Grotesk",sans-serif; letter-spacing:0; opacity:.6; margin-top:2px; }
+.urow .mv { display:flex; flex-direction:column; gap:2px; }
+.urow .mv .hw { width:20px; height:14px; font-size:8px; }
+.urow .rt2 { display:flex; flex-direction:column; align-items:flex-end; gap:4px; }
+.sw { display:flex; gap:3px; }
+.sw button { all:unset; cursor:pointer; width:13px; height:13px; border-radius:2px; box-shadow:0 0 0 1px #000,inset 0 1px 0 rgba(255,255,255,.3); }
+.sw button.on { box-shadow:0 0 0 1px #000,0 0 0 2px var(--led); }
+.urow .show { height:18px; padding:0 7px; font:800 7px/1 "Orbitron",sans-serif; letter-spacing:1px; display:flex; gap:5px; }
+.prow { display:flex; align-items:center; gap:6px; padding:4px 8px; }
+.prow .nm2 { flex:1; font-size:12px; }
+.prow .nm2 small { opacity:.55; font-size:10px; margin-left:4px; }
+.prow .hw { height:20px; padding:0 8px; font:800 7px/1 "Orbitron",sans-serif; letter-spacing:1px; }
+#pname { flex:1; min-width:0; padding:6px 9px; border:0; outline:none; font:12px "Space Grotesk",sans-serif; color:var(--lcdtext); -webkit-user-select:text; }
+#learnbar { position:absolute; left:calc(var(--ear) + 4px); right:calc(var(--ear) + 4px); top:28px; z-index:8; display:none; align-items:center; gap:8px; padding:7px 10px; border-radius:4px;
+  background:#120c1f; color:#eadfff; font-size:11.5px; box-shadow:0 6px 18px rgba(0,0,0,.6),inset 0 0 0 1px #a66de0; }
+#learnbar.on { display:flex; }
+#learnbar .hw { height:20px; padding:0 9px; font:800 7.5px/1 "Orbitron",sans-serif; letter-spacing:1px; margin-left:auto; }
+body.learning [data-mid] { outline:1px dashed rgba(166,109,224,.7); outline-offset:1px; cursor:crosshair !important; }
+body.learning [data-mid].target { outline:2px solid #c99bff; box-shadow:0 0 14px #a66de0; }
+[data-mid].mapped::after { content:""; position:absolute; }
+
+/* ---- FX-7: the front of the effects ----------------------------------------------------------- */
+.fxu { --face:linear-gradient(180deg,#2b2440,#1d182d); }
+.fxu .stamp { color:#e3dbff; }
+#fxsel { display:grid; grid-template-columns:repeat(7,1fr); gap:3px; }
+#fxsel .hw { height:22px; flex-direction:column; gap:2px; display:flex; font:800 6.8px/1 "Orbitron",sans-serif; letter-spacing:.6px; }
+#fxsel .hw .led { width:5px; height:5px; }
+#fxsel .hw.sel { box-shadow:0 0 0 1px #000,0 0 0 2px color-mix(in srgb,var(--led) 70%,transparent),inset 0 1px 0 rgba(255,255,255,.22); color:#fff; }
+#fxbody { display:grid; grid-template-columns:1fr auto; gap:6px; align-items:center; margin-top:6px; min-height:62px; }
+#fxknobs { display:flex; gap:6px; justify-content:flex-start; }
+#fxknobs .kn svg { width:34px; height:34px; }
+#fxknobs .kn .lab { color:#e3dbff; }
+#fxacts { display:flex; flex-direction:column; gap:4px; }
+#fxacts .hw { height:20px; padding:0 8px; font:800 7px/1 "Orbitron",sans-serif; letter-spacing:1px; white-space:nowrap; }
+#fxname { font:800 8px/1 "Orbitron",sans-serif; letter-spacing:1.2px; color:#e3dbff; opacity:.8; margin-bottom:4px; }
+#ducklvl { color:var(--led); text-shadow:var(--glow); }
+
+/* ---- FX ROUTING: the cables on the back ------------------------------------------------------- */
+#fxbay { position:relative; margin-top:4px; padding:8px; border-radius:4px; background:linear-gradient(180deg,#17181b,#121315); box-shadow:inset 0 2px 8px rgba(0,0,0,.85),0 1px 0 rgba(255,255,255,.1); overflow:hidden; }
+#fxgrid { display:grid; grid-template-columns:1fr 1fr; gap:6px; position:relative; z-index:1; }
+.mod { display:flex; align-items:center; gap:6px; padding:6px 7px; border-radius:3px; background:linear-gradient(180deg,#34363c,#26282c); box-shadow:0 0 0 1px #050506,inset 0 1px 0 rgba(255,255,255,.14); min-height:46px; }
+.mod.src { background:linear-gradient(180deg,#2c3a33,#1f2a24); }
+.mod.dst { background:linear-gradient(180deg,#3a2c2c,#2a1f1f); }
+.mod.duck { background:linear-gradient(180deg,#2b2440,#1d182d); }
+.mod .mn { flex:1; text-align:center; font:800 7.5px/1.25 "Orbitron",sans-serif; letter-spacing:.8px; text-transform:uppercase; color:#ddd; }
+.mod .mn small { display:block; font:600 6.5px/1.2 "Orbitron",sans-serif; opacity:.55; letter-spacing:.4px; margin-top:2px; }
+.mod .pj { display:flex; flex-direction:column; align-items:center; gap:3px; }
+.mod .pj .jl { font-size:6.5px; opacity:.7; }
+.mod.on { box-shadow:0 0 0 1px #050506,0 0 0 2px color-mix(in srgb,var(--led) 55%,transparent),inset 0 1px 0 rgba(255,255,255,.14); }
+.fj { cursor:grab; touch-action:none; }
+#fxcables { position:absolute; inset:0; width:100%; height:100%; pointer-events:none; z-index:2; overflow:visible; opacity:.88; }
+#fxhint { margin-top:6px; text-align:center; font:700 7px/1.4 "Orbitron",sans-serif; letter-spacing:1px; opacity:.5; }
+#back, #front { overflow-y:auto; scrollbar-width:thin; scrollbar-color:#444 transparent; }
+#back > *, #front > * { flex:none; }
+#front > .library { flex:1 0 auto; min-height:240px; }
+body.remote .mixer .stamp .sub::after { content:" · YouTube Music only"; }
+body.remote #tabs, body.remote #q, body.remote #listwrap .list:not(#l-remote), body.remote #shuffle { display:none !important; }
+body.remote #transport { grid-template-columns:34px 1fr repeat(2,34px); }
+#l-remote { display:none !important; }
+body.remote #l-remote { display:block !important; }
+#note { position:absolute; left:calc(var(--ear) + 6px); right:calc(var(--ear) + 6px); bottom:18px; z-index:9; padding:8px 11px; border-radius:4px; display:none;
+  font-size:12px; color:var(--lcdtext); background:var(--lcd); box-shadow:0 6px 18px rgba(0,0,0,.6),inset 0 0 0 1px color-mix(in srgb,var(--warn) 60%,transparent); }
+#note.on { display:block; }
+@media (prefers-reduced-motion:reduce) { #beat.on, #infostat.busy span::after, #flip.turn-out, #flip.turn-in { animation:none; } #sheet { transition:none; } }
+</style></head><body>
+<div id="rack"><div id="flip"><div class="face" id="front">
+  <div class="rail"><span class="brand"><b>S</b>IDECHAIN</span><span class="railacts">
+    <button id="rackbtn" class="railbtn" title="Rack: arrange units, colors, patches and MIDI" aria-label="Rack editor"><svg viewBox="0 0 24 24"><path d="M3 4h18v4H3zm0 6h18v4H3zm0 6h18v4H3z"/></svg>RACK</button>
+    <button id="eng" title="Engineering: turn the rack around and patch the EQ with cables" aria-label="Engineering view"><svg viewBox="0 0 24 24"><path d="M22.7 19 13.6 9.9a6 6 0 0 0-7.7-7.7l3.9 3.9-2.8 2.8-3.9-3.9a6 6 0 0 0 7.7 7.7l9.1 9.1z"/></svg>ENGINEERING</button>
+    <button id="power" title="Turn Sidechain off" aria-label="Turn Sidechain off"><svg viewBox="0 0 24 24"><path d="M11 2h2v10h-2zM6.3 5.3l1.4 1.4A7 7 0 1 0 16.3 6.7l1.4-1.4A9 9 0 1 1 6.3 5.3z"/></svg></button></span></div>
+
+  <section class="unit deck brushed" data-unit="deck" aria-label="Now playing">
+    <div class="stamp"><span class="model">DECK-1</span><span class="sub" id="decksub">YouTube Music Transport</span></div>
+    <div class="lcd" id="screen">
+      <div id="art" class="note"></div>
+      <div id="meta">
+        <div id="title">Loading your music…</div>
+        <div id="artist"></div>
+        <div id="readout"><span class="digits" id="t0">0:00</span><span class="digits" style="opacity:.5">/</span><span class="digits" id="t1">0:00</span>
+          <span id="bpm"><span class="led" id="beat"></span><span class="digits" id="bpmv">--- BPM</span></span></div>
+      </div>
+      <div id="seek" role="slider" aria-label="Position" tabindex="0"></div>
+    </div>
+    <div id="transport">
+      <button class="hw" id="shuffle" title="Shuffle Liked" aria-label="Shuffle Liked"><svg viewBox="0 0 24 24"><path d="M17 3l4 4-4 4V8h-2.2l-8 10H3v-2h2.8l8-10H17zM3 6h3.8l2.7 3.4-1.3 1.6L5.8 8H3zm11.8 7.6L17 16v-3l4 4-4 4v-3h-3.2l-3.3-4.1 1.3-1.6z"/></svg></button>
+      <button class="hw" id="prev" title="Previous" aria-label="Previous"><svg viewBox="0 0 24 24"><path d="M6 5h2v14H6zM20 5v14L9 12z"/></svg></button>
+      <button class="hw" id="play" title="Play or pause" aria-label="Play or pause"><svg viewBox="0 0 24 24" id="playicon"></svg><span id="playword">PAUSE</span></button>
+      <button class="hw" id="next" title="Next" aria-label="Next"><svg viewBox="0 0 24 24"><path d="M16 5h2v14h-2zM4 5l11 7-11 7z"/></svg></button>
+      <button class="hw" id="infomini" title="Artist Info" aria-label="Artist Info"><svg viewBox="0 0 24 24"><path d="M11 10h2v8h-2zm0-4h2v2h-2zM12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20zm0 18a8 8 0 1 1 0-16 8 8 0 0 1 0 16z"/></svg></button>
+    </div>
+  </section>
+
+  <section class="unit mixer brushed" data-unit="mixer" aria-label="Volume and equalizer">
+    <div class="stamp"><span class="model">MX-6</span><span class="sub">Channel EQ</span></div>
+    <div id="knobs"></div>
+    <div id="presets"></div>
+  </section>
+
+  <section class="unit fxu brushed" data-unit="fx" aria-label="Effects">
+    <div class="stamp"><span class="model">FX-7 · EFFECTS</span><span class="sub" id="fxsub">Patch on the back</span></div>
+    <div id="fxsel"></div>
+    <div id="fxbody"><div><div id="fxname"></div><div id="fxknobs"></div></div><div id="fxacts"></div></div>
+  </section>
+
+  <section class="unit meters brushed" data-unit="meters" aria-label="Meters">
+    <div class="stamp"><span class="model">VU-2 · METERS</span><span class="sub">Level · Spectrum</span></div>
+    <div id="mtrs">
+      <div id="vu"><svg viewBox="0 0 150 84" id="vusvg"></svg><span id="pk" title="Peak"></span><span class="lbl">VU</span></div>
+      <div class="lcd" id="spec"><div class="hz"><span>50</span><span>100</span><span>200</span><span>400</span><span>800</span><span>1.6k</span><span>3k</span><span>4.5k</span></div></div>
+    </div>
+  </section>
+
+  <section class="unit info brushed" data-unit="info" aria-label="Artist info">
+    <div class="stamp"><span class="model">AI-1 ARTIST INFO</span><span class="sub">History · Now · Hits</span></div>
+    <div id="inforow">
+      <button id="infobtn"><span class="led" id="infoled"></span>ARTIST INFO</button>
+      <div class="lcd" id="infostat"><span id="infotext">Press for the band's story</span></div>
+    </div>
+  </section>
+
+  <section class="unit library brushed" data-unit="library" aria-label="Your music">
+    <div class="stamp"><span class="model">LIB-3</span><span class="sub" id="libsub">Your Music</span></div>
+    <nav id="tabs"><button class="hw" data-t="liked"><span class="led"></span>Liked</button><button class="hw" data-t="playlists"><span class="led"></span>Playlists</button><button class="hw" data-t="search"><span class="led"></span>Search</button></nav>
+    <input id="q" class="lcd" placeholder="Search YouTube Music, then Enter" aria-label="Search YouTube Music">
+    <div id="listwrap" class="lcd">
+      <div class="list" id="l-liked"><div class="empty">Loading your Liked Music…</div></div>
+      <div class="list" id="l-playlists"><div class="empty">Loading your playlists…</div></div>
+      <div class="list" id="l-search"><div class="empty">Type above and press Enter.</div></div>
+      <div class="list" id="l-remote"></div>
+    </div>
+  </section>
+
+  <div class="rail bottom"><div class="holes"><i></i><i></i><i></i></div></div>
+
+  <section id="sheet" aria-label="Artist info display">
+    <div class="stamp"><span class="model">AI-1 DISPLAY</span><span class="acts">
+      <button class="hw" id="irefresh" title="Look up again (fresh from the web)" aria-label="Look up again"><svg viewBox="0 0 24 24"><path d="M17.6 6.4A8 8 0 1 0 20 12h-2a6 6 0 1 1-1.8-4.2L13 11h7V4z"/></svg></button>
+      <button class="hw" id="iclose" title="Close" aria-label="Close"><svg viewBox="0 0 24 24"><path d="M6.4 5 12 10.6 17.6 5 19 6.4 13.4 12l5.6 5.6-1.4 1.4-5.6-5.6L6.4 19 5 17.6 10.6 12 5 6.4z"/></svg></button></span></div>
+    <div class="lcd" id="ihead"><div id="iname">—</div><div id="itag"></div></div>
+    <nav id="itabs"><button class="hw" data-i="history">History</button><button class="hw" data-i="now">Now</button><button class="hw" data-i="songs">Top songs</button><button class="hw" data-i="sources">Sources</button></nav>
+    <div class="lcd" id="ibody" tabindex="-1"></div>
+    <div id="keys">↑ ↓ SCROLL · ← → TABS · ESC CLOSE</div>
+  </section>
+
+  <section id="racked" aria-label="Rack editor">
+    <div class="stamp"><span class="model">RACK · BUILD YOUR OWN</span><span class="acts"><button class="hw" id="rclose" title="Close" aria-label="Close rack editor"><svg viewBox="0 0 24 24"><path d="M6.4 5 12 10.6 17.6 5 19 6.4 13.4 12l5.6 5.6-1.4 1.4-5.6-5.6L6.4 19 5 17.6 10.6 12 5 6.4z"/></svg></button></span></div>
+    <div class="step"><b>1</b>UNITS · ORDER, SHOW, FACEPLATE</div>
+    <div class="lcd" id="runits"></div>
+    <div class="step"><b>2</b>PATCHES · WHOLE SETUPS</div>
+    <div class="lcd" id="rpatches"></div>
+    <div style="display:flex;gap:6px"><input id="pname" class="lcd" placeholder="Name this setup…" maxlength="40" aria-label="Patch name"><button class="hw" id="psave" style="height:30px;padding:0 12px;font:800 8px/1 Orbitron,sans-serif;letter-spacing:1.4px">SAVE</button></div>
+    <div class="step"><b>3</b>MIDI · YOUR CONTROLLER</div>
+    <div class="lcd panel" id="rmidi"></div>
+  </section>
+  <section id="setup" aria-label="Setup">
+    <div class="stamp"><span class="model">SETUP · CONNECT YOUR MUSIC</span><span class="acts"><button class="hw" id="sclose" title="Close" aria-label="Close setup"><svg viewBox="0 0 24 24"><path d="M6.4 5 12 10.6 17.6 5 19 6.4 13.4 12l5.6 5.6-1.4 1.4-5.6-5.6L6.4 19 5 17.6 10.6 12 5 6.4z"/></svg></button></span></div>
+    <div class="step"><b>1</b>POWER CHECK</div>
+    <div class="lcd panel" id="sdeps"></div>
+    <div class="step"><b>2</b>WHERE YOUR MUSIC COMES FROM</div>
+    <div class="big2"><button class="hw" id="s-yt" data-src="youtube">YOUTUBE MUSIC<small>Play it here, with EQ</small></button><button class="hw" id="s-rm" data-src="remote">REMOTE<small>Drive Spotify &amp; others</small></button></div>
+    <div id="s-ytpane"><div class="fine2" style="margin:2px 0 5px">Which browser are you signed into music.youtube.com with?</div><div class="choices" id="sbrowsers"></div></div>
+    <div id="s-rmpane" hidden><div class="fine2" style="margin:2px 0 5px">Start your player, then pick it. Volume, transport and Artist Info work; EQ needs YouTube Music.</div><div class="choices" id="splayers"></div></div>
+    <div class="lcd" id="sstat"><span class="led" id="sled"></span><span id="stext">Pick a source.</span></div>
+    <div class="step"><b>3</b>ARTIST INFO</div>
+    <div class="choices" id="sinfo"><button class="hw" data-v="auto">Auto</button><button class="hw" data-v="claude">Claude Code</button><button class="hw" data-v="wikipedia">Wikipedia</button></div>
+    <div class="fine2">Sidechain never asks for your password. It borrows the YouTube login your browser already has, the way yt-dlp does, and keeps nothing else. YouTube's terms may not allow players like this; use it at your own risk.</div>
+    <button id="sgo" disabled>START</button>
+  </section>
+</div>
+
+<div class="face" id="back">
+  <div class="rail"><span class="brand"><b>S</b>IDECHAIN · REAR</span><span class="railacts">
+    <button id="tofront" title="Turn the rack back around" aria-label="Front view"><svg viewBox="0 0 24 24"><path d="M12 4V1L8 5l4 4V6a6 6 0 1 1-6 6H4a8 8 0 1 0 8-8z"/></svg>FRONT</button></span></div>
+  <section class="unit rear brushed">
+    <div class="stamp"><span class="model">DECK-1 REAR</span><span class="sub">Outputs</span></div>
+    <div class="rearrow">
+      <div class="bj"><span class="jack"></span><span class="jl">Out L</span></div>
+      <div class="bj"><span class="jack"></span><span class="jl">Out R</span></div>
+      <div class="bj"><span class="port"></span><span class="jl">YT Link</span></div>
+      <button class="hw" id="tosetup" style="height:30px;padding:0 10px;font:800 8px/1 Orbitron,sans-serif;letter-spacing:1.4px" title="Change where your music comes from">SOURCE<br>SETUP</button>
+      <span class="sticker">S/N SC-261128<br>MADE ON OMARCHY</span>
+    </div>
+  </section>
+  <section class="unit rear brushed">
+    <div class="stamp"><span class="model">FX ROUTING</span><span class="sub">Signal flows down the cables</span></div>
+    <div id="fxbay"><div id="fxgrid"></div><svg id="fxcables"></svg></div>
+    <div id="fxhint">DRAG FROM ANY JACK TO PATCH · DROP IN EMPTY SPACE TO UNPLUG · UNPATCHED UNITS ARE BYPASSED</div>
+  </section>
+  <section class="unit rear brushed" id="patch">
+    <div class="stamp"><span class="model">MX-6 REAR · EQ PATCH BAY</span><span class="sub">±12 dB</span></div>
+    <div id="bay">
+      <div id="bands"></div>
+      <div id="levels"></div>
+      <svg id="cables"></svg>
+      <div id="bayhint">DRAG A PLUG TO A LEVEL · DOUBLE-CLICK FOR 0 dB</div>
+    </div>
+  </section>
+  <section class="unit rear brushed">
+    <div class="stamp"><span class="model">AI-1 REAR</span><span class="sub">Claude link</span></div>
+    <div class="rearrow"><div class="bj"><span class="port"></span><span class="jl">Claude</span></div><span class="led green on"></span>
+      <span class="sticker" style="transform:rotate(1deg)">WEB SEARCH ONLY<br>NO USER SERVICEABLE PARTS</span></div>
+  </section>
+  <div class="rail bottom"></div>
+</div>
+</div>
+<div id="note" role="status"></div>
+<div id="learnbar"><span id="learntext">MIDI LEARN: click a knob or button, then move a control.</span><button class="hw" id="learndone">DONE</button></div>
+</div>
+<script>
+const THEME = /*THEME*/{}, START_TAB = "/*TAB*/";
+const $ = id => document.getElementById(id);
+const send = o => window.webkit.messageHandlers.sidechain.postMessage(JSON.stringify(o));
+const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
+function applyTheme(t) { for (const [k, v] of Object.entries(t || {})) document.documentElement.style.setProperty(k, v); }
+applyTheme(THEME);
+
+const fmt = s => { if (!(s >= 0)) return "0:00"; s = Math.floor(s); const h = Math.floor(s/3600), m = Math.floor(s%3600/60), x = String(s%60).padStart(2,"0"); return h ? `${h}:${String(m).padStart(2,"0")}:${x}` : `${m}:${x}`; };
+const thumb = id => `https://i.ytimg.com/vi/${id}/mqdefault.jpg`;
+const PLAY = '<path d="M7 4l14 8-14 8z"/>', PAUSE = '<path d="M6 5h4v14H6zM14 5h4v14h-4z"/>';
+let duration = 0, playingId = "", seeking = false, noteTimer = 0, artistNow = "", titleNow = "";
+
+// ---- position: a row of LED segments --------------------------------------------------------
+const SEGS = 40;
+for (let i = 0; i < SEGS; i++) $("seek").append(el("i"));
+function setSeek(f) { const n = Math.round(Math.max(0, Math.min(1, f)) * SEGS); [...$("seek").children].forEach((s, i) => s.classList.toggle("on", i < n)); }
+{
+  const bar = $("seek"), at = e => { const r = bar.getBoundingClientRect(); return Math.max(0, Math.min(1, (e.clientX - r.left)/r.width)); };
+  bar.addEventListener("pointercancel", () => { seeking = false; });
+  bar.addEventListener("lostpointercapture", () => { seeking = false; });
+  bar.addEventListener("pointerdown", e => { if (e.button !== 0) return; bar.setPointerCapture(e.pointerId); seeking = true; setSeek(at(e)); $("t0").textContent = fmt(at(e)*duration); });
+  bar.addEventListener("pointermove", e => { if (bar.hasPointerCapture(e.pointerId)) { setSeek(at(e)); $("t0").textContent = fmt(at(e)*duration); } });
+  bar.addEventListener("pointerup", e => { seeking = false; if (duration) send({cmd:"seek", v:at(e)*duration}); });
+}
+for (const c of ["prev","next","shuffle"]) $(c).onclick = () => send({cmd:c});
+$("power").onclick = () => send({cmd:"quit"});
+$("play").onclick = () => send({cmd:"toggle"});
+
+// ---- knobs ----------------------------------------------------------------------------------
+// 270 degrees of travel, from 7:30 to 4:30. Drag up or down, scroll, use the arrow keys, or
+// double-click to reset.
+const SWEEP = 270, START = -135;
+const polar = (r, deg) => { const a = (deg - 90) * Math.PI / 180; return [50 + r*Math.cos(a), 50 + r*Math.sin(a)]; };
+const arcPath = r => { const [x0, y0] = polar(r, START), [x1, y1] = polar(r, START + SWEEP); return `M${x0.toFixed(2)} ${y0.toFixed(2)} A${r} ${r} 0 1 1 ${x1.toFixed(2)} ${y1.toFixed(2)}`; };
+const TARGETS = {}; // MIDI targets: id -> {label, min, max, apply(value)}
+function makeKnob({label, min, max, def, step, big, unit, bipolar, fmt, onChange, mid}) {
+  const k = el("div", "kn" + (big ? " big" : ""));
+  k.tabIndex = 0; k.title = `${label}: drag up or down, scroll, or double-click to reset`; k.setAttribute("role", "slider"); k.setAttribute("aria-label", label);
+  k.setAttribute("aria-valuemin", min); k.setAttribute("aria-valuemax", max);
+  const ns = "http://www.w3.org/2000/svg", svg = document.createElementNS(ns, "svg");
+  svg.setAttribute("viewBox", "0 0 100 100");
+  let ticks = "";
+  for (let i = 0; i <= 10; i++) { const d = START + SWEEP*i/10, [a, b] = polar(47, d), [c, e] = polar(41, d); ticks += `<line class="tick" x1="${a}" y1="${b}" x2="${c}" y2="${e}"/>`; }
+  const id = "g" + Math.random().toString(36).slice(2, 7);
+  svg.innerHTML = `${ticks}
+    <path class="arc-bg" d="${arcPath(36)}" pathLength="270"/>
+    <path class="arc" d="${arcPath(36)}" pathLength="270"/>
+    <defs><radialGradient id="${id}" cx="40%" cy="32%" r="75%"><stop offset="0" stop-color="#5d6068"/><stop offset=".55" stop-color="#26282c"/><stop offset="1" stop-color="#101113"/></radialGradient>
+      <linearGradient id="${id}c" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#3b3d43"/><stop offset="1" stop-color="#121315"/></linearGradient></defs>
+    <circle cx="50" cy="52" r="29" fill="rgba(0,0,0,.45)"/>
+    <circle cx="50" cy="50" r="29" fill="url(#${id}c)" stroke="#060607" stroke-width="1.2"/>
+    <circle cx="50" cy="50" r="23" fill="url(#${id})"/>
+    <g class="ptr"><rect x="48.4" y="22" width="3.2" height="14" rx="1.6" fill="#f2efe8"/></g>`;
+  const val = el("span", "val"), lab = el("span", "lab", label);
+  k.append(svg, val, lab);
+  const arc = svg.querySelector(".arc"), ptr = svg.querySelector(".ptr");
+  let v = def;
+  const show = () => {
+    const f = (v - min)/(max - min), deg = START + SWEEP*f;
+    ptr.setAttribute("transform", `rotate(${deg} 50 50)`);
+    if (bipolar) { const m = SWEEP/2, p = SWEEP*f, a = Math.min(m, p), b = Math.max(m, p); arc.style.strokeDasharray = `0 ${a} ${Math.max(b - a, .001)} 999`; }
+    else arc.style.strokeDasharray = `${Math.max(SWEEP*f, .001)} 999`;
+    val.textContent = fmt ? fmt(v) : (bipolar && v > 0 ? "+" : "") + Math.round(v) + (unit || "");
+    k.setAttribute("aria-valuenow", Math.round(v));
+  };
+  const set = (nv, tell = true) => { nv = Math.max(min, Math.min(max, Math.round(nv/step)*step)); if (nv === v && tell) return; v = nv; show(); if (tell) onChange(v); };
+  let startY = 0, startV = 0, raw = 0;
+  k.addEventListener("pointerdown", e => { if (e.button !== 0) return; k.setPointerCapture(e.pointerId); startY = e.clientY; startV = v; raw = v; k.focus(); });
+  k.addEventListener("pointermove", e => { if (!k.hasPointerCapture(e.pointerId)) return; const span = (max - min) / (e.shiftKey ? 600 : 150); raw = startV + (startY - e.clientY)*span; set(raw); });
+  k.addEventListener("wheel", e => { e.preventDefault(); set(v + (e.deltaY < 0 ? step : -step) * (e.shiftKey ? 1 : (max - min > 40 ? 2 : 1))); }, {passive:false});
+  k.addEventListener("dblclick", () => set(def));
+  k.addEventListener("keydown", e => {
+    const d = {ArrowUp:step, ArrowRight:step, ArrowDown:-step, ArrowLeft:-step, PageUp:step*5, PageDown:-step*5}[e.key];
+    if (d) { e.preventDefault(); set(v + d); } else if (e.key === "Home") set(min); else if (e.key === "End") set(max);
+  });
+  show();
+  if (mid) { k.dataset.mid = mid; if (!mid.startsWith("fx.")) TARGETS[mid] = { label, min, max, apply:x => set(x, true) }; }
+  return { el:k, set:(nv) => set(nv, false), get:() => v };
+}
+
+const BANDS = ["Bass","Low","Lo-Mid","Mid","Hi-Mid","Treble"], RANGE = 12;
+const PRESETS = { Flat:[0,0,0,0,0,0], Bass:[8,5,1,0,0,0], Warm:[4,3,1,0,-1,-2], Vocal:[-2,-1,2,4,3,0], Bright:[-1,0,0,1,4,6], Night:[3,2,0,-1,-3,-5] };
+let eqTimer = 0, volTimer = 0;
+const volume = makeKnob({label:"Volume", mid:"vol", min:0, max:100, def:70, step:1, big:true, onChange:v => { clearTimeout(volTimer); volTimer = setTimeout(() => send({cmd:"volume", v}), 40); }});
+$("knobs").append(volume.el);
+const eqKnobs = BANDS.map((b, i) => makeKnob({label:b, mid:"eq." + i, min:-RANGE, max:RANGE, def:0, step:1, bipolar:true, unit:"", onChange:() => sendEq()}));
+eqKnobs.forEach(k => $("knobs").append(k.el));
+const eqNow = () => eqKnobs.map(k => k.get());
+function markPreset() { const now = eqNow(); document.querySelectorAll("#presets button").forEach(b => b.classList.toggle("on", PRESETS[b.dataset.p].every((x, i) => x === now[i]))); }
+function sendEq() { clearTimeout(eqTimer); eqTimer = setTimeout(() => send({cmd:"eq", v:eqNow()}), 50); markPreset(); }
+for (const name of Object.keys(PRESETS)) {
+  const b = el("button", "", name); b.dataset.p = name;
+  b.onclick = () => { PRESETS[name].forEach((x, i) => eqKnobs[i].set(x)); sendEq(); };
+  $("presets").append(b);
+}
+
+// ---- library ---------------------------------------------------------------------------------
+let tabNow = "liked";
+function tab(name) {
+  tabNow = name;
+  document.querySelectorAll("#tabs .hw").forEach(b => { const on = b.dataset.t === name; b.classList.toggle("lit", on); b.querySelector(".led").classList.toggle("on", on); });
+  document.querySelectorAll(".list").forEach(l => l.classList.toggle("on", l.id === "l-" + name));
+  $("q").classList.toggle("on", name === "search");
+  if (name === "search") $("q").focus();
+}
+document.querySelectorAll("#tabs .hw").forEach(b => b.onclick = () => tab(b.dataset.t));
+$("q").addEventListener("focus", () => send({cmd:"focus", on:true}));
+$("q").addEventListener("blur", () => send({cmd:"focus", on:false}));
+$("q").addEventListener("keydown", e => {
+  if (e.key === "Enter" && $("q").value.trim()) { $("l-search").innerHTML = '<div class="empty">Searching…</div>'; send({cmd:"search", q:$("q").value}); }
+  if (e.key === "Escape") $("q").blur();
+});
+function fill(name, items, thumbs) {
+  const box = $("l-" + name);
+  box.textContent = "";
+  if (!items.length) { box.append(el("div", "empty", "Nothing here yet.")); return; }
+  const frag = document.createDocumentFragment();
+  items.forEach((t, i) => {
+    const r = el("div", "row" + (t.id === playingId ? " playing" : "")); r.dataset.id = t.id; r.title = t.title;
+    if (thumbs) { const m = el("img", "thumb"); m.loading = "lazy"; m.alt = ""; m.src = thumb(t.id); m.onerror = () => m.removeAttribute("src"); r.append(m); }
+    r.append(el("div", "rt", t.title));
+    r.onclick = () => send(name === "playlists" ? {cmd:"playlist", i} : {cmd:"play", list:name, i});
+    frag.append(r);
+  });
+  box.append(frag);
+}
+
+// ---- artist info -----------------------------------------------------------------------------
+let info = null, infoFor = "", infoBusy = false, itab = "history";
+function status(text, mode) {
+  $("infotext").textContent = text;
+  $("infostat").classList.toggle("busy", mode === "busy");
+  $("infoled").className = "led" + (mode === "busy" ? " on" : mode === "ok" ? " green on" : mode === "err" ? " red on" : "");
+}
+const sheetOpen = () => $("sheet").classList.contains("open");
+function sheet(open) {
+  $("sheet").classList.toggle("open", open);
+  if (open) setTimeout(() => $("ibody").focus({preventScroll:true}), 60);
+}
+// While the display is up, the keyboard reads it: arrows scroll, left and right change tabs.
+addEventListener("keydown", e => {
+  if (!sheetOpen() || document.activeElement === $("q")) return;
+  const body = $("ibody"), page = body.clientHeight * .85;
+  const scroll = { ArrowDown:44, ArrowUp:-44, PageDown:page, PageUp:-page, " ":page }[e.key];
+  if (scroll !== undefined) { body.scrollBy({top:scroll, behavior:"smooth"}); }
+  else if (e.key === "Home") body.scrollTo({top:0, behavior:"smooth"});
+  else if (e.key === "End") body.scrollTo({top:body.scrollHeight, behavior:"smooth"});
+  else if (e.key === "ArrowRight" || e.key === "ArrowLeft") {
+    const order = ["history","now","songs","sources"], i = order.indexOf(itab);
+    itab = order[(i + (e.key === "ArrowRight" ? 1 : 3)) % 4]; drawInfo();
+  } else if (e.key === "Escape") sheet(false);
+  else return;
+  e.preventDefault(); e.stopPropagation();
+}, true);
+function ask(fresh) {
+  if (infoBusy) return;
+  if (!artistNow) { status("No artist on this track yet", "err"); return; }
+  if (!fresh && info && infoFor === artistNow) { sheet(!sheetOpen()); return; }
+  infoBusy = true; infoFor = artistNow;
+  status(fresh ? `Fresh look at ${artistNow}` : `Looking up ${artistNow}`, "busy");
+  send({cmd:"info", fresh:!!fresh});
+}
+$("infobtn").onclick = () => ask(false);
+$("infomini").onclick = () => ask(false);
+$("irefresh").onclick = () => ask(true);
+$("iclose").onclick = () => sheet(false);
+document.querySelectorAll("#itabs .hw").forEach(b => b.onclick = () => { itab = b.dataset.i; drawInfo(); });
+function drawInfo() {
+  document.querySelectorAll("#itabs .hw").forEach(b => b.classList.toggle("lit", b.dataset.i === itab));
+  const box = $("ibody"); box.textContent = ""; box.scrollTop = 0;
+  if (!info) return;
+  $("iname").textContent = info.artist || infoFor; $("itag").textContent = info.tagline || "";
+  const paras = t => String(t || "").split(/\n+/).filter(Boolean).forEach(p => box.append(el("p", "", p)));
+  if (itab === "history") paras(info.history);
+  if (itab === "now") paras(info.where_now);
+  if (itab === "songs") {
+    box.append(el("div", "hint", "Click a song to play it now. Your queue carries on after."));
+    (info.top_songs || []).forEach((s, i) => {
+      const r = el("div", "song"); r.append(el("span", "n", String(i + 1).padStart(2, "0")), el("span", "", s.title), el("span", "go", "▶"), el("span", "y", s.year || ""));
+      r.onclick = () => { send({cmd:"playsong", q:`${info.artist || infoFor} ${s.title}`}); status(`Cueing “${s.title}”`, "ok"); };
+      box.append(r);
+    });
+  }
+  if (itab === "sources") {
+    (info.sources || []).forEach(s => { const a = el("span", "src", s.title || s.url); a.title = s.url; a.onclick = () => send({cmd:"open", url:s.url}); box.append(a); });
+    const via = info.via && info.via !== "Claude" ? `from ${info.via}` : "by Claude with web search";
+    box.append(el("div", "fine", `Looked up ${via}${info.looked_up ? " on " + info.looked_up : ""}. Facts can be wrong; the sources have the details.`));
+  }
+}
+
+// ---- engineering: the rack turns around to an EQ patch bay -----------------------------------
+const LEVELS = [12, 9, 6, 3, 0, -3, -6, -9, -12];
+const CABLE = ["#e0453a", "#f0a12b", "#e8d64a", "#47c46b", "#3f8fe0", "#a66de0"];
+let rear = false, dragging = -1, dragAt = null, hotJack = -1;
+for (const [i, b] of BANDS.entries()) {
+  const d = el("div", "bj"); d.append(el("span", "jl", b), el("span", "rv", "0"), el("span", "jack")); d.dataset.b = i; $("bands").append(d);
+}
+for (const v of LEVELS) {
+  const d = el("div", "lj"); d.append(el("span", "jack"), el("span", "jl", (v > 0 ? "+" : "") + v)); $("levels").append(d);
+}
+const nearestLevel = v => LEVELS.reduce((best, x, j) => Math.abs(x - v) < Math.abs(LEVELS[best] - v) ? j : best, 0);
+// Measured from the layout, not the screen, so it's right even while the rack is turning.
+function centre(jack) {
+  let x = jack.offsetWidth/2, y = jack.offsetHeight/2, n = jack;
+  while (n && n !== $("bay")) { x += n.offsetLeft; y += n.offsetTop; n = n.offsetParent; }
+  return [x, y];
+}
+function cablePath([x1, y1], [x2, y2], bow = 0) {
+  // Out of the band jack, down with a slight bow, then a soft loop up into the level jack from below.
+  const dy = Math.abs(y2 - y1), loop = 26 + Math.abs(x2 - x1)*.06;
+  return `M${x1} ${y1} C${x1 + bow} ${y1 + dy*.55 + 18} ${x2 + bow*.5} ${y2 + loop} ${x2} ${y2}`;
+}
+function drawCables() {
+  if (!rear) return;
+  const svg = $("cables"), bandJacks = [...$("bands").querySelectorAll(".jack")], levelJacks = [...$("levels").querySelectorAll(".jack")];
+  const eqv = eqNow();
+  levelJacks.forEach((j, i) => j.classList.toggle("hot", i === hotJack));
+  [...$("bands").querySelectorAll(".rv")].forEach((r, i) => r.textContent = (eqv[i] > 0 ? "+" : "") + eqv[i]);
+  let out = "";
+  // Plugs sharing a jack fan out a little so each one can still be grabbed.
+  const at = eqv.map(nearestLevel), seen = {};
+  BANDS.forEach((_, i) => {
+    const j = at[i], n = at.filter(x => x === j).length, k = (seen[j] = (seen[j] ?? -1) + 1);
+    const home = centre(levelJacks[j]), fan = [home[0] + (k - (n - 1)/2)*7, home[1] - (k - (n - 1)/2)*2];
+    const a = centre(bandJacks[i]), b = i === dragging && dragAt ? dragAt : (n > 1 ? fan : home);
+    const d = cablePath(a, b, (i - 2.5)*7), c = CABLE[i];
+    out += `<path d="${d}" fill="none" stroke="rgba(0,0,0,.55)" stroke-width="8" stroke-linecap="round" transform="translate(1.5 3)"/>
+      <path d="${d}" fill="none" stroke="${c}" stroke-width="6" stroke-linecap="round"/>
+      <path d="${d}" fill="none" stroke="rgba(255,255,255,.35)" stroke-width="1.6" stroke-linecap="round" transform="translate(-1 -1.5)"/>
+      <circle cx="${a[0]}" cy="${a[1]}" r="7" fill="${c}" stroke="#111" stroke-width="1.5"/><circle cx="${a[0]}" cy="${a[1]}" r="3" fill="#ddd"/>
+      <g class="plug" data-i="${i}"><circle cx="${b[0]}" cy="${b[1]}" r="13" fill="transparent"/>
+        <circle cx="${b[0]}" cy="${b[1]}" r="8.5" fill="${c}" stroke="#111" stroke-width="1.5"/><circle cx="${b[0]}" cy="${b[1]}" r="3.4" fill="#eee"/></g>`;
+  });
+  svg.innerHTML = out;
+}
+$("cables").addEventListener("pointercancel", () => { dragging = -1; dragAt = null; hotJack = -1; drawCables(); });
+$("cables").addEventListener("pointerdown", e => {
+  if (e.button !== 0) return;
+  const g = e.target.closest(".plug"); if (!g) return;
+  dragging = +g.dataset.i; $("cables").setPointerCapture(e.pointerId); e.preventDefault();
+});
+$("cables").addEventListener("pointermove", e => {
+  if (dragging < 0) return;
+  const b = $("bay").getBoundingClientRect(); dragAt = [e.clientX - b.left, e.clientY - b.top];
+  const jacks = [...$("levels").querySelectorAll(".jack")];
+  hotJack = -1; let best = 26;
+  jacks.forEach((j, k) => { const [x, y] = centre(j), d = Math.hypot(x - dragAt[0], y - dragAt[1]); if (d < best) { best = d; hotJack = k; } });
+  drawCables();
+});
+$("cables").addEventListener("pointerup", () => {
+  if (dragging < 0) return;
+  if (hotJack >= 0) { eqKnobs[dragging].set(LEVELS[hotJack]); sendEq(); }
+  dragging = -1; dragAt = null; hotJack = -1; drawCables();
+});
+$("cables").addEventListener("dblclick", e => { const g = e.target.closest(".plug"); if (g) { eqKnobs[+g.dataset.i].set(0); sendEq(); drawCables(); } });
+addEventListener("resize", () => { drawCables(); drawFxCables(); });
+function turn(toRear) {
+  if (toRear === rear) return;
+  sheet(false);
+  const f = $("flip");
+  f.classList.remove("turn-in"); f.classList.add("turn-out");
+  setTimeout(() => {
+    rear = toRear; f.classList.toggle("rear", rear); f.classList.remove("turn-out"); void f.offsetWidth; f.classList.add("turn-in");
+    requestAnimationFrame(() => { drawCables(); drawFxCables(); });
+  }, 260);
+  setTimeout(() => { drawCables(); drawFxCables(); }, 620);
+}
+$("eng").onclick = () => { if (setupLocked()) return; closeOverlays(); turn(true); };
+$("tofront").onclick = () => turn(false);
+addEventListener("keydown", e => { if (rear && e.key === "Escape") turn(false); });
+
+// ---- setup ------------------------------------------------------------------------------------
+let setupData = null, firstRun = false, chosen = "", connected = false;
+const PKG = { mpv:"mpv", ytdlp:"yt-dlp", js:"nodejs", curl:"curl" };
+function sstat(text, mode) { $("stext").textContent = text; $("sled").className = "led" + (mode === "busy" ? " on" : mode === "ok" ? " green on" : mode === "err" ? " red on" : ""); }
+function drawSetup() {
+  const d = setupData; if (!d) return;
+  const deps = $("sdeps"); deps.textContent = "";
+  const row = (ok, name, what, pkg, optional) => {
+    const r = el("div", "dep"), led = el("span", "led " + (ok ? "green on" : optional ? "" : "red on")), w = el("span", "what", name + " ");
+    w.append(el("small", "", what)); r.append(led, w);
+    if (!ok && pkg) r.append(el("code", "", "pacman -S " + pkg));
+    deps.append(r);
+  };
+  row(d.deps.mpv, "mpv", "plays the audio", PKG.mpv);
+  row(d.deps.ytdlp, "yt-dlp", "reads YouTube Music", PKG.ytdlp);
+  row(!!d.deps.js, d.deps.js || "JavaScript", "YouTube needs one (node or deno)", PKG.js);
+  row(d.deps.curl, "curl", "Wikipedia lookups", PKG.curl);
+  row(d.deps.claude, "Claude Code", "optional: richer Artist Info", "", true);
+  const bs = $("sbrowsers"); bs.textContent = "";
+  if (!d.browsers.length) bs.append(el("div", "fine2", "No browser profiles found. Install one and sign in to music.youtube.com."));
+  d.browsers.forEach(b => { const x = el("button", "hw", b.label); x.classList.toggle("lit", b.id === d.browser && d.source === "youtube"); x.onclick = () => connect(b); bs.append(x); });
+  drawPlayers(d.players);
+  document.querySelectorAll("#sinfo .hw").forEach(b => { b.classList.toggle("lit", b.dataset.v === (d.info_source || "auto")); if (b.dataset.v === "claude") b.disabled = !d.deps.claude; });
+  pick(chosen || d.source || "youtube");
+  if (d.source && !chosen) { connected = true; sstat(d.source === "remote" ? "Remote mode is on." : "YouTube Music is connected.", "ok"); }
+  $("sgo").disabled = !connected;
+  $("sclose").hidden = firstRun && !connected;
+}
+function drawPlayers(players) {
+  const ps = $("splayers"), d = setupData || {}; ps.textContent = "";
+  const add = (id, label) => { const x = el("button", "hw", label); x.classList.toggle("lit", d.source === "remote" && (d.remote_player || "") === id); x.onclick = () => useRemote(id, label); ps.append(x); };
+  add("", "Whatever's playing");
+  (players || []).forEach(p => add(p.id, p.label));
+  const again = el("button", "hw", "↻ Look again"); again.onclick = () => send({cmd:"players"}); ps.append(again);
+  // The library unit lists the same players in Remote mode.
+  const box = $("l-remote"); box.textContent = "";
+  [{id:"", label:"Whatever's playing"}, ...(players || [])].forEach(p => {
+    const r = el("div", "row" + (d.source === "remote" && (d.remote_player || "") === p.id ? " playing" : "")); r.append(el("div", "rt", p.label)); r.onclick = () => useRemote(p.id, p.label); box.append(r);
+  });
+  const back = el("div", "row"); back.append(el("div", "rt", "⚙ Switch to YouTube Music…")); back.onclick = () => openSetup(); box.append(back);
+}
+function pick(src) { if (!connected) sstat(src === "remote" ? "Pick the player to drive." : "Pick the browser you use for YouTube Music.", ""); chosen = src; $("s-yt").classList.toggle("lit", src === "youtube"); $("s-rm").classList.toggle("lit", src === "remote"); $("s-ytpane").hidden = src !== "youtube"; $("s-rmpane").hidden = src !== "remote"; }
+$("s-yt").onclick = () => pick("youtube");
+$("s-rm").onclick = () => { pick("remote"); send({cmd:"players"}); };
+let connecting = "";
+function connect(b) {
+  connecting = b.id;
+  connected = false; $("sgo").disabled = true;
+  document.querySelectorAll("#sbrowsers .hw").forEach(x => x.classList.toggle("lit", x.textContent === b.label));
+  sstat(`Reading your YouTube Music login from ${b.label}…`, "busy");
+  send({cmd:"login_test", browser:b.id});
+}
+function useRemote(id, label) {
+  send({cmd:"use_remote", player:id});
+  if (setupData) { setupData.source = "remote"; setupData.remote_player = id; }
+  connected = true; $("sgo").disabled = false; $("sclose").hidden = false;
+  sstat(`Remote mode: ${label}.`, "ok"); drawPlayers(setupData ? setupData.players : []);
+}
+document.querySelectorAll("#sinfo .hw").forEach(b => b.onclick = () => { send({cmd:"info_source", v:b.dataset.v}); if (setupData) setupData.info_source = b.dataset.v; document.querySelectorAll("#sinfo .hw").forEach(x => x.classList.toggle("lit", x === b)); });
+function closeOverlays() { sheet(false); $("racked").classList.remove("open"); $("setup").classList.remove("open"); }
+function openSetup() { if (rear) turn(false); closeOverlays(); chosen = ""; send({cmd:"setup"}); }
+function closeSetup() { $("setup").classList.remove("open"); if (firstRun) send({cmd:"setup_done"}); firstRun = false; }
+// During first-run setup the rail buttons wait until a source is connected.
+const setupLocked = () => firstRun && !connected && $("setup").classList.contains("open");
+addEventListener("keydown", e => {
+  if (e.key !== "Escape" || learning) return;
+  if ($("racked").classList.contains("open")) { $("racked").classList.remove("open"); e.stopPropagation(); }
+  else if ($("setup").classList.contains("open") && !setupLocked()) { closeSetup(); e.stopPropagation(); }
+}, true);
+$("sgo").onclick = closeSetup;
+$("sclose").onclick = closeSetup;
+$("tosetup").onclick = openSetup;
+
+// ---- effects: units, the patch, and the cables that make the chain ---------------------------------
+const UNITS = [
+  {id:"reverb", name:"Reverb", short:"REV", what:"Room around the music", knobs:[["size","Size",0,100,50,1,"%"],["mix","Mix",0,100,30,1,"%"]]},
+  {id:"echo", name:"Echo", short:"ECHO", what:"Repeats", knobs:[["time","Time",50,800,300,10,"ms"],["feedback","Repeats",0,90,40,1,"%"],["mix","Mix",0,100,35,1,"%"]]},
+  {id:"comp", name:"Compressor", short:"COMP", what:"Evens out loud and quiet", knobs:[["squash","Squash",0,100,40,1,"%"],["makeup","Makeup",0,12,3,1,"dB"]]},
+  {id:"tape", name:"Tape / Lo-fi", short:"TAPE", what:"Warm, wobbly, crunchy", knobs:[["warmth","Warmth",0,100,40,1,"%"],["wobble","Wobble",0,100,20,1,"%"],["crush","Crush",0,100,0,1,"%"]]},
+  {id:"width", name:"Stereo Width", short:"WIDE", what:"Narrow to wide", knobs:[["width","Width",0,200,140,5,"%"]]},
+  {id:"speed", name:"Speed", short:"SPEED", what:"Slowed or Nightcore", knobs:[["rate","Speed",50,150,85,1,"%"]]},
+  {id:"duck", name:"Ducking", short:"DUCK", what:"Dips for other apps", knobs:[["depth","Depth",0,100,70,1,"%"],["release","Return",2,50,15,1,"", v => (v/10).toFixed(1) + "s"]]},
+];
+const CHAIN_UNITS = UNITS.filter(u => u.id !== "duck").map(u => u.id);
+let fx = { cables:[["deck.out","mix.in"]], params:{} }, fxSel = "reverb", fxTimer = 0;
+const param = (u, k) => { const d = UNITS.find(x => x.id === u).knobs.find(x => x[0] === k); const v = fx.params[u]?.[k]; return typeof v === "number" ? v : d[4]; };
+// Follow the cables from DECK OUT: every unit on the way is in the chain, in order.
+function chainOf(cables) {
+  const out = []; let cur = "deck.out";
+  for (let n = 0; n < 12; n++) {
+    const c = cables.find(x => x[0] === cur); if (!c || c[1] === "mix.in") break;
+    const u = c[1].split(".")[0]; if (!CHAIN_UNITS.includes(u) || out.includes(u)) break;
+    out.push(u); cur = u + ".out";
+  }
+  return out;
+}
+const duckOn = () => fx.cables.some(c => c[0] === "apps.out" && c[1] === "duck.sc");
+const active = u => u === "duck" ? duckOn() : chainOf(fx.cables).includes(u);
+function sendFx() {
+  clearTimeout(fxTimer);
+  fxTimer = setTimeout(() => send({cmd:"fx", v:{cables:fx.cables, params:fx.params, chain:chainOf(fx.cables), duck:duckOn()}}), 60);
+  drawFxFront(false); drawFxCables();
+}
+// The front: pick a unit, turn its knobs, patch it in or out without cables.
+function drawFxFront(rebuild = true) {
+  const sel = $("fxsel");
+  if (!sel.children.length) UNITS.forEach(u => { const b = el("button", "hw"); b.dataset.u = u.id; b.title = `${u.name}: ${u.what}`; b.append(el("span", "led"), el("span", "", u.short)); b.onclick = () => { fxSel = u.id; drawFxFront(); }; sel.append(b); });
+  [...sel.children].forEach(b => { b.classList.toggle("sel", b.dataset.u === fxSel); b.querySelector(".led").classList.toggle("on", active(b.dataset.u)); });
+  const u = UNITS.find(x => x.id === fxSel);
+  $("fxname").textContent = `${u.name.toUpperCase()} · ${active(u.id) ? "PATCHED IN" : "BYPASSED"}`;
+  if (rebuild) {
+    $("fxknobs").textContent = "";
+    u.knobs.forEach(([k, label, min, max, def, step, unit, f]) => {
+      const kn = makeKnob({label, min, max, def, step, unit, fmt:f, mid:`fx.${u.id}.${k}`, onChange:v => { (fx.params[u.id] ||= {})[k] = v; sendFx(); }});
+      kn.set(param(u.id, k)); $("fxknobs").append(kn.el);
+    });
+  }
+  const acts = $("fxacts"); acts.textContent = "";
+  const btn = (label, fn, lit) => { const b = el("button", "hw" + (lit ? " lit" : ""), label); b.onclick = fn; acts.append(b); };
+  btn(active(u.id) ? "UNPATCH" : "PATCH IN", () => { togglePatch(u.id); drawFxFront(false); });
+  acts.firstChild.dataset.mid = `fx.${u.id}.patch`; // MIDI LEARN target; the unit tabs stay clickable
+  if (u.id === "speed") {
+    btn("SLOWED+REVERB", () => { setP("speed", "rate", 85); setP("reverb", "size", 75); setP("reverb", "mix", 40); patchIn("speed"); patchIn("reverb"); drawFxFront(); });
+    btn("NIGHTCORE", () => { setP("speed", "rate", 125); patchIn("speed"); drawFxFront(); });
+  }
+}
+const setP = (u, k, v) => { (fx.params[u] ||= {})[k] = v; };
+function patchIn(u) { if (!active(u)) togglePatch(u); else sendFx(); }
+// Patch a unit in at the end of the chain, or take it out and join its neighbours.
+function togglePatch(u) {
+  let c = fx.cables;
+  if (u === "duck") { fx.cables = duckOn() ? c.filter(x => !(x[0] === "apps.out")) : [...c.filter(x => x[0] !== "apps.out" && x[1] !== "duck.sc"), ["apps.out", "duck.sc"]]; sendFx(); return; }
+  if (active(u)) {
+    const into = c.find(x => x[1] === u + ".in"), from = c.find(x => x[0] === u + ".out");
+    c = c.filter(x => x !== into && x !== from);
+    if (into && from) c.push([into[0], from[1]]);
+    else if (into) c.push([into[0], "mix.in"]); // it was the last unit: the chain now ends at the mix
+  } else {
+    c = c.filter(x => x[0] !== u + ".out" && x[1] !== u + ".in");
+    const chain = chainOf(c), last = chain.length ? chain[chain.length - 1] + ".out" : "deck.out";
+    c = c.filter(x => x[0] !== last);
+    c = c.filter(x => x[1] !== "mix.in");
+    c.push([last, u + ".in"], [u + ".out", "mix.in"]);
+  }
+  fx.cables = c; sendFx();
+}
+
+// The back: every unit's jacks, and cables you can pull and re-plug.
+const CABLE_COLORS = ["#e0453a", "#f0a12b", "#e8d64a", "#47c46b", "#3f8fe0", "#a66de0", "#e86fb4", "#5fd3d0"];
+function buildFxBay() {
+  const g = $("fxgrid"); g.textContent = "";
+  const jack = (id, label) => { const w = el("div", "pj"); const j = el("span", "jack fj"); j.dataset.j = id; w.append(j, el("span", "jl", label)); return w; };
+  const mod = (cls, name, sub, left, right) => { const m = el("div", "mod " + cls); if (left) m.append(left); const n = el("div", "mn", name); if (sub) n.append(el("small", "", sub)); m.append(n); if (right) m.append(right); return m; };
+  g.append(mod("src", "Deck out", "the music", null, jack("deck.out", "OUT")));
+  g.append(mod("src", "Other apps", "calls, videos", null, jack("apps.out", "OUT")));
+  UNITS.filter(u => u.id !== "duck").forEach(u => { const m = mod("", u.name, u.what, jack(u.id + ".in", "IN"), jack(u.id + ".out", "OUT")); m.dataset.u = u.id; g.append(m); });
+  const d = mod("duck", "Ducking", "dips the music", jack("duck.sc", "SC IN"), null); d.dataset.u = "duck"; g.append(d);
+  g.append(mod("dst", "Mix in", "to the speakers", jack("mix.in", "IN"), null));
+  g.querySelectorAll(".fj").forEach(j => j.addEventListener("pointerdown", grabJack));
+}
+function jackAt(id) { return [...$("fxgrid").querySelectorAll(".fj")].find(j => j.dataset.j === id) || null; }
+function posIn(node, box) { let x = node.offsetWidth/2, y = node.offsetHeight/2, n = node; while (n && n !== box) { x += n.offsetLeft; y += n.offsetTop; n = n.offsetParent; } return [x, y]; }
+let fxDrag = null; // {fixed: jack id staying put, isOut: whether the fixed end is an OUT, at:[x,y], hot}
+function drawFxCables() {
+  if (!rear) return;
+  const box = $("fxbay"), svg = $("fxcables");
+  document.querySelectorAll("#fxgrid .mod[data-u]").forEach(m => m.classList.toggle("on", active(m.dataset.u)));
+  document.querySelectorAll("#fxgrid .fj").forEach(j => j.classList.toggle("hot", fxDrag?.hot === j.dataset.j));
+  const sag = ([x1, y1], [x2, y2]) => { const d = Math.hypot(x2 - x1, y2 - y1), s = 22 + d*.22; return `M${x1} ${y1} C${x1} ${y1 + s} ${x2} ${y2 + s} ${x2} ${y2}`; };
+  let out = "";
+  const draw = (a, b, color) => {
+    const d = sag(a, b);
+    out += `<path d="${d}" fill="none" stroke="rgba(0,0,0,.55)" stroke-width="7" stroke-linecap="round" transform="translate(1.5 3)"/><path d="${d}" fill="none" stroke="${color}" stroke-width="5" stroke-linecap="round"/><path d="${d}" fill="none" stroke="rgba(255,255,255,.3)" stroke-width="1.3" transform="translate(-1 -1.2)"/>`;
+    for (const [x, y] of [a, b]) out += `<circle cx="${x}" cy="${y}" r="7.5" fill="${color}" stroke="#111" stroke-width="1.5"/><circle cx="${x}" cy="${y}" r="3" fill="#eee"/>`;
+  };
+  // Colors follow the jack a cable leaves from, so a cable keeps its color while you move it.
+  const OUTS = ["deck.out", "apps.out", ...UNITS.map(u => u.id + ".out")];
+  fx.cables.forEach(c => {
+    if (fxDrag && fxDrag.cable === c) return;
+    const a = jackAt(c[0]), b = jackAt(c[1]); if (!a || !b) return;
+    draw(posIn(a, box), posIn(b, box), CABLE_COLORS[Math.max(0, OUTS.indexOf(c[0])) % CABLE_COLORS.length]);
+  });
+  if (fxDrag?.at) draw(posIn(jackAt(fxDrag.fixed), box), fxDrag.at, "#f2efe8");
+  svg.innerHTML = out;
+}
+const isOut = id => id.endsWith(".out");
+// An OUT goes to an IN; OTHER APPS only feeds the Ducking unit's SC IN, and nothing else does.
+function fits(a, b) {
+  if (isOut(a) === isOut(b)) return false;
+  const [o, i] = isOut(a) ? [a, b] : [b, a];
+  if (o.split(".")[0] === i.split(".")[0]) return false; // a unit can't feed itself
+  return (o === "apps.out") === (i === "duck.sc");
+}
+function grabJack(e) {
+  if (e.button !== 0) return;
+  const id = e.currentTarget.dataset.j, held = fx.cables.find(c => c[0] === id || c[1] === id);
+  // Pressing a plugged jack picks that cable up by this end; an empty jack starts a new cable.
+  fxDrag = held ? { cable:held, fixed:held[0] === id ? held[1] : held[0] } : { cable:null, fixed:id };
+  $("fxbay").setPointerCapture(e.pointerId); e.preventDefault();
+  moveDrag(e);
+}
+function moveDrag(e) {
+  if (!fxDrag) return;
+  const b = $("fxbay").getBoundingClientRect(); fxDrag.at = [e.clientX - b.left, e.clientY - b.top];
+  fxDrag.hot = null; let best = 24;
+  $("fxgrid").querySelectorAll(".fj").forEach(j => {
+    const id = j.dataset.j; if (id === fxDrag.fixed || !fits(fxDrag.fixed, id)) return;
+    const [x, y] = posIn(j, $("fxbay")), d = Math.hypot(x - fxDrag.at[0], y - fxDrag.at[1]); if (d < best) { best = d; fxDrag.hot = id; }
+  });
+  drawFxCables();
+}
+$("fxbay").addEventListener("pointermove", moveDrag);
+$("fxbay").addEventListener("pointercancel", () => { fxDrag = null; drawFxCables(); });
+$("fxbay").addEventListener("pointerup", () => {
+  if (!fxDrag) return;
+  let c = fx.cables.filter(x => x !== fxDrag.cable);
+  if (fxDrag.hot) {
+    const [o, i] = isOut(fxDrag.fixed) ? [fxDrag.fixed, fxDrag.hot] : [fxDrag.hot, fxDrag.fixed];
+    c = c.filter(x => x[0] !== o && x[1] !== i);
+    c.push([o, i]);
+  }
+  fx.cables = c; fxDrag = null; sendFx(); drawFxFront();
+});
+
+// ---- VU-2 meters ---------------------------------------------------------------------------------
+// Like a real VU meter the scale is even in voltage, not dB: -20 sits far left and 0 a little right of centre.
+const vuAngle = db => { const lo = Math.pow(10, -1), hi = Math.pow(10, 3/20), v = Math.pow(10, Math.max(-20, Math.min(3, db))/20); return -48 + 96 * (v - lo) / (hi - lo); };
+{
+  const svg = $("vusvg"), cx = 75, cy = 104, r = 88;
+  const at = (db, rad) => { const t = (vuAngle(db) - 90) * Math.PI / 180; return [cx + rad*Math.cos(t), cy + rad*Math.sin(t)]; };
+  let ticks = "";
+  for (const db of [-20, -10, -7, -5, -3, -2, -1, 0, 1, 2, 3]) {
+    const [x1, y1] = at(db, r - 8), [x2, y2] = at(db, r - (db % 5 === 0 || db >= 0 ? 16 : 12)), red = db > 0;
+    ticks += `<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="${red ? "#c0261c" : "#2a1d0a"}" stroke-width="${db % 5 === 0 ? 1.6 : 1}"/>`;
+    if ([-20, -10, -5, 0, 3].includes(db)) { const [tx, ty] = at(db, r - 24); ticks += `<text x="${tx}" y="${ty + 2}" font-size="7" text-anchor="middle" fill="${red ? "#c0261c" : "#2a1d0a"}" font-family="Orbitron">${db > 0 ? "+" + db : db}</text>`; }
+  }
+  const [a0x, a0y] = at(0, r - 8), [a1x, a1y] = at(3, r - 8);
+  svg.innerHTML = `${ticks}<path d="M${a0x} ${a0y} A${r - 8} ${r - 8} 0 0 1 ${a1x} ${a1y}" stroke="#c0261c" stroke-width="3" fill="none"/>
+    <g id="needle"><line x1="${cx}" y1="${cy}" x2="${cx}" y2="14" stroke="#141414" stroke-width="1.4"/></g><circle cx="${cx}" cy="${cy}" r="9" fill="#2a2620"/>`;
+  for (let i = 0; i < 8; i++) { const c = el("div", "col"); c.append(el("i")); $("spec").append(c); }
+}
+function showMeter(m) {
+  $("needle").style.transform = `rotate(${vuAngle(m.vu)}deg)`;
+  $("pk").classList.toggle("on", m.peak > -1);
+  [...$("spec").querySelectorAll(".col i")].forEach((mask, i) => mask.style.height = (100 - (m.bands[i] || 0)*100) + "%");
+}
+const metersShowing = () => !document.querySelector('[data-unit="meters"]').hidden;
+
+// ---- RACK: order, show/hide, faceplates ---------------------------------------------------------
+const FRONT = [
+  {id:"deck", name:"DECK-1", what:"Now playing and transport"}, {id:"mixer", name:"MX-6", what:"Volume and EQ"},
+  {id:"fx", name:"FX-7", what:"Effects"}, {id:"meters", name:"VU-2", what:"VU meter and spectrum"},
+  {id:"info", name:"AI-1", what:"Artist Info"}, {id:"library", name:"LIB-3", what:"Your music"},
+];
+const FACES = { "":["", "Factory"], graphite:["linear-gradient(180deg,#3a3d44,#26282d)", "dark"], silver:["linear-gradient(180deg,#c6c9cf,#959aa1)", "light"],
+  oxblood:["linear-gradient(180deg,#6b1f27,#3d1015)", "dark"], midnight:["linear-gradient(180deg,#26313c,#151c24)", "dark"], forest:["linear-gradient(180deg,#2c4a36,#16271c)", "dark"],
+  violet:["linear-gradient(180deg,#3a2f57,#1d182d)", "dark"], mustard:["linear-gradient(180deg,#c9a03a,#8a6a1c)", "light"], bone:["linear-gradient(180deg,#ece9e1,#c9c6bd)", "light"] };
+let rack = { order:FRONT.map(u => u.id), hidden:[], colors:{} };
+function applyRack() {
+  const front = $("front"), bottom = front.querySelector(".rail.bottom");
+  const order = [...rack.order.filter(id => FRONT.some(u => u.id === id)), ...FRONT.map(u => u.id).filter(id => !rack.order.includes(id))];
+  order.forEach(id => { const n = front.querySelector(`[data-unit="${id}"]`); front.insertBefore(n, bottom); n.hidden = rack.hidden.includes(id) && id !== "deck"; });
+  FRONT.forEach(({id}) => {
+    const n = front.querySelector(`[data-unit="${id}"]`), c = FACES[rack.colors[id] || ""];
+    n.classList.remove("fc", "light", "dark");
+    if (c && c[0]) { n.classList.add("fc", c[1]); n.style.setProperty("--fc", c[0]); } else n.style.removeProperty("--fc");
+  });
+  send({cmd:"meters", on:metersShowing()});
+}
+function saveRack() { applyRack(); drawRackEditor(); send({cmd:"rack", v:rack}); }
+function drawRackEditor() {
+  const box = $("runits"); box.textContent = "";
+  const order = [...rack.order, ...FRONT.map(u => u.id).filter(id => !rack.order.includes(id))];
+  order.forEach((id, i) => {
+    const u = FRONT.find(x => x.id === id); if (!u) return;
+    const row = el("div", "urow"), mv = el("div", "mv");
+    const up = el("button", "hw", "▲"), dn = el("button", "hw", "▼");
+    up.disabled = i === 0; dn.disabled = i === order.length - 1;
+    up.onclick = () => { const o = [...order]; [o[i - 1], o[i]] = [o[i], o[i - 1]]; rack.order = o; saveRack(); };
+    dn.onclick = () => { const o = [...order]; [o[i + 1], o[i]] = [o[i], o[i + 1]]; rack.order = o; saveRack(); };
+    mv.append(up, dn);
+    const nm = el("div", "nm", u.name); nm.append(el("small", "", u.what));
+    const right = el("div", "rt2"), shown = !rack.hidden.includes(id);
+    const show = el("button", "hw show" + (shown ? " lit" : "")); show.append(el("span", "led" + (shown ? " on" : "")), el("span", "", shown ? "SHOWN" : "HIDDEN"));
+    if (id === "deck") show.disabled = true; // the transport always stays
+    show.onclick = () => { rack.hidden = shown ? [...rack.hidden, id] : rack.hidden.filter(x => x !== id); saveRack(); };
+    const sw = el("div", "sw");
+    Object.entries(FACES).forEach(([key, [grad]]) => {
+      const b = el("button"); b.title = key || "Factory color"; b.style.background = grad || "repeating-linear-gradient(45deg,#777 0 3px,#444 3px 6px)";
+      b.classList.toggle("on", (rack.colors[id] || "") === key);
+      b.onclick = () => { if (key) rack.colors[id] = key; else delete rack.colors[id]; saveRack(); };
+      sw.append(b);
+    });
+    right.append(show, sw);
+    row.append(mv, nm, right); box.append(row);
+  });
+  drawPatches(); drawMidi();
+}
+$("rackbtn").onclick = () => { if (setupLocked()) return; if (rear) turn(false); closeOverlays(); drawRackEditor(); $("racked").classList.add("open"); };
+$("rclose").onclick = () => $("racked").classList.remove("open");
+
+// ---- PATCHES: factory sounds and your own whole setups ------------------------------------------
+const chainCables = units => { const c = []; let prev = "deck.out"; units.forEach(u => { c.push([prev, u + ".in"]); prev = u + ".out"; }); c.push([prev, "mix.in"]); return c; };
+const FACTORY = {
+  "Clean": { eq:[0,0,0,0,0,0], fx:{ cables:chainCables([]), params:{} } },
+  "Slowed + Reverb": { eq:[2,1,0,0,-1,-2], fx:{ cables:chainCables(["speed","reverb"]), params:{ speed:{rate:85}, reverb:{size:75, mix:40} } } },
+  "Nightcore": { eq:[0,0,0,1,2,2], fx:{ cables:chainCables(["speed"]), params:{ speed:{rate:125} } } },
+  "Lo-fi Study": { eq:[3,2,0,-1,-3,-5], fx:{ cables:chainCables(["tape","comp","reverb"]), params:{ tape:{warmth:65, wobble:35, crush:25}, comp:{squash:35, makeup:3}, reverb:{size:35, mix:22} } } },
+  "Night Drive": { eq:[4,3,1,0,1,2], fx:{ cables:chainCables(["width","reverb"]), params:{ width:{width:165}, reverb:{size:60, mix:25} } } },
+  "Club": { eq:[8,5,0,-1,1,3], fx:{ cables:chainCables(["comp","width"]), params:{ comp:{squash:55, makeup:4}, width:{width:130} } } },
+  "Work Mode": { eq:[0,0,0,0,0,0], fx:{ cables:[...chainCables(["comp"]), ["apps.out","duck.sc"]], params:{ comp:{squash:30, makeup:2}, duck:{depth:80, release:20} } } },
+};
+let patches = {};
+function loadPatch(p) {
+  p = JSON.parse(JSON.stringify(p || {}));
+  if (Array.isArray(p.eq)) p.eq = Array.from({length:6}, (_, i) => Math.max(-12, Math.min(12, Number(p.eq[i]) || 0)));
+  if (p.fx) p.fx = { cables:(Array.isArray(p.fx.cables) ? p.fx.cables : []).filter(c => Array.isArray(c) && c.length === 2).map(c => [String(c[0]), String(c[1])]), params:(p.fx.params && typeof p.fx.params === "object") ? p.fx.params : {} };
+  if (p.rack) p.rack = { order:Array.isArray(p.rack.order) ? p.rack.order.map(String) : FRONT.map(u => u.id), hidden:Array.isArray(p.rack.hidden) ? p.rack.hidden.map(String) : [], colors:(p.rack.colors && typeof p.rack.colors === "object") ? p.rack.colors : {} };
+  if (Array.isArray(p.eq)) { p.eq.forEach((x, i) => eqKnobs[i].set(x)); sendEq(); }
+  if (p.fx && Array.isArray(p.fx.cables)) { fx = JSON.parse(JSON.stringify(p.fx)); sendFx(); drawFxFront(); }
+  if (p.rack && Array.isArray(p.rack.order)) { rack = JSON.parse(JSON.stringify(p.rack)); saveRack(); }
+}
+function drawPatches() {
+  const box = $("rpatches"); box.textContent = "";
+  const row = (name, p, mine) => {
+    const r = el("div", "prow"), n = el("span", "nm2", name); n.append(el("small", "", mine ? p.saved || "" : "factory"));
+    const load = el("button", "hw", "LOAD"); load.onclick = () => { loadPatch(p); sstatNote(`Loaded “${name}”.`); };
+    r.append(n, load);
+    if (mine) { const del = el("button", "hw", "✕"); del.title = "Delete"; del.onclick = () => { delete patches[name]; send({cmd:"patches", v:patches}); drawPatches(); }; r.append(del); }
+    box.append(r);
+  };
+  Object.entries(patches).forEach(([n, p]) => row(n, p, true));
+  Object.entries(FACTORY).forEach(([n, p]) => row(n, p, false));
+}
+const sstatNote = t => window.sidechain.note(t);
+$("psave").onclick = () => {
+  const name = $("pname").value.trim().slice(0, 40); if (!name) { $("pname").focus(); return; }
+  patches[name] = { eq:eqNow(), fx:JSON.parse(JSON.stringify(fx)), rack:JSON.parse(JSON.stringify(rack)), saved:new Date().toISOString().slice(0, 10) };
+  send({cmd:"patches", v:patches}); $("pname").value = ""; drawPatches(); sstatNote(`Saved “${name}”.`);
+};
+$("pname").addEventListener("focus", () => send({cmd:"focus", on:true}));
+$("pname").addEventListener("blur", () => send({cmd:"focus", on:false}));
+$("pname").addEventListener("keydown", e => { if (e.key === "Enter") $("psave").click(); });
+
+// ---- MIDI: learn a controller's knobs and pads ---------------------------------------------------
+let midiMap = {}, midiDevs = [], learning = false, learnTarget = null, lastCc = {};
+const BUTTONS = { "btn.toggle":["Play / pause", () => send({cmd:"toggle"})], "btn.next":["Next", () => send({cmd:"next"})], "btn.prev":["Previous", () => send({cmd:"prev"})], "btn.shuffle":["Shuffle", () => send({cmd:"shuffle"})] };
+[["play","btn.toggle"],["next","btn.next"],["prev","btn.prev"],["shuffle","btn.shuffle"]].forEach(([id, mid]) => $(id).dataset.mid = mid);
+UNITS.forEach(u => BUTTONS[`fx.${u.id}.patch`] = [`${u.name} patch in/out`, () => { togglePatch(u.id); drawFxFront(); }]);
+UNITS.forEach(u => u.knobs.forEach(([k, label, min, max]) => {
+  const id = `fx.${u.id}.${k}`;
+  TARGETS[id] = { label:`${u.name} ${label}`, min, max, apply:v => { setP(u.id, k, Math.round(v)); sendFx(); if (fxSel === u.id) drawFxFront(); } };
+}));
+const targetLabel = id => (TARGETS[id]?.label) || (BUTTONS[id]?.[0]) || id;
+function drawMidi() {
+  const box = $("rmidi"); box.textContent = "";
+  box.append(el("div", "dep", midiDevs.length ? `Connected: ${midiDevs.join(", ")}` : "No MIDI controller found. Plug one in; it's picked up within a few seconds."));
+  const learn = el("button", "hw", "MIDI LEARN"); learn.style.cssText = "height:24px;padding:0 10px;margin:6px 0;font:800 8px/1 Orbitron,sans-serif;letter-spacing:1.4px";
+  learn.onclick = () => { $("racked").classList.remove("open"); startLearn(); };
+  box.append(learn);
+  const entries = Object.entries(midiMap);
+  if (!entries.length) box.append(el("div", "fine2", "Nothing mapped yet. Press MIDI LEARN, click a knob or button on the rack, then turn or press a control."));
+  entries.forEach(([key, id]) => {
+    const r = el("div", "prow"), [kind, ch, num] = key.split(":");
+    r.append(el("span", "nm2", `${kind === "cc" ? "CC" : "Pad"} ${num} · ch ${ch} → ${targetLabel(id)}`));
+    const del = el("button", "hw", "✕"); del.onclick = () => { delete midiMap[key]; send({cmd:"midi_map", v:midiMap}); drawMidi(); }; r.append(del);
+    box.append(r);
+  });
+}
+function startLearn() { learning = true; learnTarget = null; document.body.classList.add("learning"); $("learntext").textContent = "MIDI LEARN: click a knob or button, then move a control."; $("learnbar").classList.add("on"); }
+function stopLearn() { learning = false; document.body.classList.remove("learning"); document.querySelectorAll(".target").forEach(n => n.classList.remove("target")); $("learnbar").classList.remove("on"); }
+$("learndone").onclick = stopLearn;
+addEventListener("keydown", e => { if (learning && e.key === "Escape") { stopLearn(); e.stopPropagation(); } }, true);
+// While learning, a click picks a target instead of using the control.
+document.addEventListener("pointerdown", e => {
+  if (!learning) return;
+  const t = e.target.closest("[data-mid]"); if (!t || e.target.closest("#learnbar")) return;
+  e.preventDefault(); e.stopPropagation();
+  document.querySelectorAll(".target").forEach(n => n.classList.remove("target"));
+  t.classList.add("target"); learnTarget = t.dataset.mid;
+  $("learntext").textContent = `Now move a control for ${targetLabel(learnTarget)}…`;
+}, true);
+document.addEventListener("click", e => { if (learning && e.target.closest("[data-mid]")) { e.preventDefault(); e.stopPropagation(); } }, true);
+function onMidi(list) {
+  for (const [kind, ch, num, val] of list) {
+    const key = `${kind}:${ch}:${num}`;
+    if (learning && learnTarget && kind === "note" && TARGETS[learnTarget]) {
+      $("learntext").textContent = `Pads press buttons. Turn a knob or fader for ${targetLabel(learnTarget)}.`;
+      continue;
+    }
+    if (learning && learnTarget) {
+      Object.keys(midiMap).forEach(k => { if (midiMap[k] === learnTarget) delete midiMap[k]; });
+      midiMap[key] = learnTarget; send({cmd:"midi_map", v:midiMap});
+      $("learntext").textContent = `${kind === "cc" ? "CC" : "Pad"} ${num} → ${targetLabel(learnTarget)}. Click another, or DONE.`;
+      document.querySelectorAll(".target").forEach(n => n.classList.remove("target")); learnTarget = null;
+      continue;
+    }
+    const id = midiMap[key]; if (!id) continue;
+    if (TARGETS[id] && kind === "cc") { const t = TARGETS[id]; t.apply(t.min + (val / 127) * (t.max - t.min)); }
+    else if (BUTTONS[id] && kind === "note") BUTTONS[id][1]();
+    else if (BUTTONS[id] && kind === "cc" && val >= 64 && (lastCc[key] ?? 0) < 64) BUTTONS[id][1](); // fires once as it passes the middle
+    if (kind === "cc") lastCc[key] = val;
+  }
+}
+
+// ---- calls from Sidechain --------------------------------------------------------------------------
+window.sidechain = {
+  now(s) {
+    $("title").textContent = s.title; $("artist").textContent = s.player && s.artist ? `${s.artist} · via ${s.player}` : s.artist;
+    artistNow = s.artist || ""; titleNow = s.title || "";
+    $("playicon").innerHTML = s.paused ? PLAY : PAUSE; $("playword").textContent = s.paused ? "PLAY" : "PAUSE";
+    $("play").classList.toggle("lit", !s.paused);
+    duration = s.dur || 0;
+    if (!seeking) { setSeek(duration ? s.pos/duration : 0); $("t0").textContent = fmt(s.pos); }
+    $("t1").textContent = fmt(duration);
+    const beat = $("beat");
+    if (s.bpm && !s.paused) {
+      $("bpmv").textContent = String(s.bpm).padStart(3, " ") + " BPM";
+      const period = 60 / s.bpm;
+      if (beat.dataset.bpm !== String(s.bpm)) {
+        beat.dataset.bpm = s.bpm; beat.classList.remove("on"); void beat.offsetWidth;
+        beat.style.setProperty("--period", period + "s"); beat.style.setProperty("--delay", -(s.phase || 0)*period + "s"); beat.classList.add("on");
+      }
+    } else { $("bpmv").textContent = "--- BPM"; beat.classList.remove("on"); beat.dataset.bpm = ""; }
+    if (START_TAB === "info" && artistNow && !info && !infoBusy) ask(false);
+    if (!infoBusy && artistNow && infoFor && artistNow !== infoFor && !$("sheet").classList.contains("open")) status(`Press for ${artistNow}`, "");
+    document.body.classList.toggle("remote", s.mode === "remote");
+    $("libsub").textContent = s.mode === "remote" ? "Players" : "Your Music";
+    $("decksub").textContent = s.mode === "remote" ? "Remote Transport" : "YouTube Music Transport";
+    const key = s.id || s.art || "";
+    if (key !== playingId) {
+      playingId = key;
+      const art = $("art"), url = s.art ? s.art : s.id ? `https://i.ytimg.com/vi/${s.id}/hqdefault.jpg` : "";
+      if (!url) { art.classList.add("note"); art.style.backgroundImage = ""; }
+      if (url) { const im = new Image(); im.onload = () => { art.classList.remove("note"); art.style.backgroundImage = `url("${url}")`; }; im.onerror = () => { art.classList.add("note"); art.style.backgroundImage = ""; }; im.src = url; }
+      document.querySelectorAll(".row").forEach(r => r.classList.toggle("playing", r.dataset.id === playingId));
+    }
+  },
+  theme(t) { applyTheme(t); },
+  list(name, items) { fill(name, items, name !== "playlists"); },
+  note(text) { $("note").textContent = text; $("note").classList.toggle("on", !!text); clearTimeout(noteTimer); noteTimer = setTimeout(() => $("note").classList.remove("on"), 9000); },
+  settings(s) {
+    volume.set(s.volume); s.eq.forEach((x, i) => eqKnobs[i].set(x)); markPreset();
+    if (s.fx && Array.isArray(s.fx.cables)) fx = { cables:s.fx.cables.filter(c => Array.isArray(c) && c.length === 2).map(c => [String(c[0]), String(c[1])]), params:s.fx.params || {} };
+    drawFxFront(); drawFxCables();
+    if (s.rack && Array.isArray(s.rack.order)) rack = { order:s.rack.order.map(String), hidden:(s.rack.hidden || []).map(String), colors:s.rack.colors || {} };
+    if (s.patches && typeof s.patches === "object") patches = s.patches;
+    if (s.midi && typeof s.midi === "object") midiMap = s.midi;
+    applyRack();
+  },
+  meter(m) { showMeter(m); },
+  blur() { if (document.activeElement) document.activeElement.blur(); },
+  midi(list) { onMidi(list); },
+  mididevs(d) { midiDevs = d; if ($("racked").classList.contains("open")) drawMidi(); },
+  duck(g) { $("fxsub").innerHTML = ""; if (g < .99) { const db = Math.round(20*Math.log10(Math.max(g, .01))); $("fxsub").append("Ducking ", Object.assign(el("span", "", `${db} dB`), {id:"ducklvl"})); } else $("fxsub").textContent = "Patch on the back"; },
+  setup(d, show) {
+    setupData = d;
+    if (show) { firstRun = !d.source; $("setup").classList.add("open"); }
+    drawSetup();
+  },
+  players(list) { if (setupData) setupData.players = list; drawPlayers(list); },
+  mode(m) { document.body.classList.toggle("remote", m === "remote"); if (setupData) setupData.source = m; },
+  loginResult(r) {
+    if (r.browser && connecting && r.browser !== connecting) return; // an older test, for another browser
+    if (r.ok) {
+      connected = true; $("sgo").disabled = false; $("sclose").hidden = false;
+      if (setupData) setupData.source = "youtube";
+      const names = (r.sample || []).map(t => `“${t.title}”`).slice(0, 2).join(", ");
+      sstat(names ? `Connected. Your Liked Music starts with ${names}.` : "Connected.", "ok");
+    } else {
+      const b = (setupData?.browsers || []).find(x => x.id === r.browser), name = b ? b.label : r.browser;
+      const why = {
+        ytdlp: "yt-dlp isn't installed (see the power check above).",
+        network: "YouTube didn't answer. Check your connection and try again.",
+        keyring: `Couldn't unlock ${name}'s saved logins (its keyring). Open ${name} once, then try again.`,
+      }[r.why] || `No YouTube Music login found in ${name}. Sign in at music.youtube.com there, close the browser, and try again.`;
+      sstat(why, "err");
+    }
+  },
+  info(a) {
+    infoBusy = false;
+    if (a.error) { status(a.error, "err"); infoFor = ""; return; }
+    info = a; itab = "history";
+    status(a.cached ? `${a.artist} · saved ${a.looked_up || ""}` : `${a.artist} · fresh from the web`, "ok");
+    drawInfo(); sheet(true);
+  },
+};
+tab(["liked","playlists","search"].includes(START_TAB) ? START_TAB : "liked");
+if (START_TAB === "rear") setTimeout(() => turn(true), 600);
+if (START_TAB === "rack") setTimeout(() => $("rackbtn").click(), 900);
+status("Press for the band's story", "");
+// The displays float over the rack, so they stay put while the rack scrolls.
+$("rack").append($("sheet"), $("setup"), $("racked"));
+buildFxBay(); drawFxFront();
+send({cmd:"ready"});
+</script></body></html>

@@ -1,0 +1,14 @@
+# Changelog
+
+## 0.1.0-alpha.1 — first public release (unreleased)
+
+Sidechain grew out of a private player called Bop (an anime character that played YouTube Music while you were away). It's now a studio rack:
+
+- Front units: DECK-1 transport, MX-6 volume + EQ knobs, FX-7 effects, VU-2 meters, AI-1 Artist Info, LIB-3 library.
+- Engineering view: FX routing with patch cables (Reverb, Echo, Compressor, Tape / Lo-fi, Stereo Width, Speed, Ducking with a real sidechain input) and an EQ patch bay.
+- Artist Info with Claude Code (web search) or Wikipedia + MusicBrainz; answers kept as Markdown notes.
+- First-run setup: YouTube Music through your browser's existing login, or Remote mode for any MPRIS player.
+- Build your own rack: reorder, hide, faceplate colors, factory and saved patches, USB MIDI controllers with MIDI LEARN.
+- Follows the running Omarchy theme's colors for LEDs and displays.
+
+Before release, a read-only review by Gemini 4 Neon High found 23 issues; 16 were checked against the code and fixed, among them: the rack now opens even without mpv (setup shows what to install); first-run setup no longer leaves the rack stuck open; right-clicking can't freeze the seek bar or a cable; MIDI LEARN works across every effect, and knobs mapped to buttons fire once; ♪ always closes the rack; a long Claude answer can't stall a lookup; the beat tracker can't produce an impossible tempo; meters rest when music stops; muted apps don't trigger ducking; nothing listens, polls or wakes up while the rack is hidden; setup explains why a login failed; settings and notes are private to you; and the installer checks for every library it needs.
