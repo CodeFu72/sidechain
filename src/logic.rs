@@ -505,6 +505,127 @@ pub fn info_step(line: &serde_json::Value, searches: &mut (u32, u32)) -> Option<
     }
 }
 
+// ---- LYR-1 lyrics ---------------------------------------------------------------------------------
+
+/// Time-stamped lines from an LRC file (`[01:23.45] words`), sorted. A line with several stamps
+/// repeats; tags like `[ar:...]` and empty stamps' text stay out except as blank pauses.
+pub fn parse_lrc(text: &str) -> Vec<(f64, String)> {
+    let mut out = Vec::new();
+    for line in text.lines() {
+        let mut rest = line.trim();
+        let mut stamps = Vec::new();
+        while let Some(after) = rest.strip_prefix('[') {
+            let Some(end) = after.find(']') else { break };
+            let tag = &after[..end];
+            let Some((m, sec)) = tag.split_once(':') else { break };
+            match (m.trim().parse::<f64>(), sec.trim().parse::<f64>()) {
+                (Ok(m), Ok(sec)) if m >= 0.0 && sec >= 0.0 => stamps.push(m * 60.0 + sec),
+                _ => break, // a tag such as [ar:Artist], not a time
+            }
+            rest = after[end + 1..].trim_start();
+        }
+        let words: String = rest.chars().filter(|c| !c.is_control()).take(300).collect();
+        for t in stamps {
+            out.push((t, words.trim().to_string()));
+        }
+    }
+    out.sort_by(|a, b| a.0.total_cmp(&b.0));
+    out
+}
+
+/// The artist and song to look lyrics up by, from what the player shows. YouTube titles often
+/// carry "Artist - Song (Official Video) [4K] ft. X"; the artist may be a "- Topic" channel or
+/// "VEVO" name.
+pub fn lyric_query(artist: &str, title: &str) -> (String, String) {
+    let mut artist = clean_name(artist).trim_end_matches(" - Topic").to_string();
+    for tail in ["VEVO", "Vevo", "Official"] {
+        if let Some(a) = artist.strip_suffix(tail) {
+            artist = a.trim().to_string();
+        }
+    }
+    let mut song = clean_name(title);
+    // "Artist - Song": take the song part (and the artist, if we have none).
+    for dash in [" - ", " – ", " — "] {
+        if let Some((left, right)) = song.clone().split_once(dash) {
+            if artist.is_empty() || left.to_lowercase().contains(&artist.to_lowercase()) || artist.to_lowercase().contains(&left.to_lowercase()) {
+                if artist.is_empty() {
+                    artist = left.trim().to_string();
+                }
+                song = right.trim().to_string();
+            }
+            break;
+        }
+    }
+    // Drop bracketed extras that aren't part of the song's name.
+    let noise = ["official", "video", "audio", "lyric", "visualizer", "hd", "4k", "remaster", "live", "mv", "m/v", "explicit", "clean", "music video"];
+    let mut cleaned = String::new();
+    let mut depth = 0;
+    let mut chunk = String::new();
+    for c in song.chars() {
+        match c {
+            '(' | '[' => { if depth == 0 { cleaned.push_str(&chunk); chunk.clear(); } else { chunk.push(c); } depth += 1; if depth == 1 { chunk.push(c); } }
+            ')' | ']' if depth > 0 => {
+                depth -= 1;
+                chunk.push(c);
+                if depth == 0 {
+                    let low = chunk.to_lowercase();
+                    if !noise.iter().any(|n| low.contains(n)) {
+                        cleaned.push_str(&chunk);
+                    }
+                    chunk.clear();
+                }
+            }
+            _ => chunk.push(c),
+        }
+    }
+    if depth == 0 { cleaned.push_str(&chunk); }
+    // "ft." / "feat." guests aren't part of the title LRCLIB knows.
+    let low = cleaned.to_lowercase();
+    let cut = [" ft. ", " feat. ", " ft ", " featuring "].iter().filter_map(|f| low.find(f)).min();
+    if let Some(i) = cut {
+        cleaned.truncate(i);
+    }
+    let song = cleaned.split_whitespace().collect::<Vec<_>>().join(" ");
+    (artist.trim().to_string(), song)
+}
+
+/// The best of LRCLIB's search results: synced lyrics first, then the closest length to the song
+/// (within 6 s when we know it), then plain lyrics.
+pub fn pick_lyrics(results: &serde_json::Value, duration: f64) -> Option<serde_json::Value> {
+    let list = results.as_array()?;
+    let fits = |r: &serde_json::Value| duration <= 0.0 || r["duration"].as_f64().is_some_and(|d| (d - duration).abs() <= 6.0);
+    let gap = |r: &serde_json::Value| if duration > 0.0 { (r["duration"].as_f64().unwrap_or(1e9) - duration).abs() } else { 0.0 };
+    let has = |r: &serde_json::Value, k: &str| r[k].as_str().is_some_and(|t| !t.trim().is_empty());
+    let mut best: Option<&serde_json::Value> = None;
+    for r in list.iter().filter(|r| fits(r) && (has(r, "syncedLyrics") || has(r, "plainLyrics") || r["instrumental"] == true)) {
+        let score = |x: &serde_json::Value| (if has(x, "syncedLyrics") { 0 } else { 1 }, gap(x));
+        if best.is_none_or(|b| score(r).0 < score(b).0 || (score(r).0 == score(b).0 && score(r).1 < score(b).1)) {
+            best = Some(r);
+        }
+    }
+    best.cloned()
+}
+
+/// What LYR-1 shows, from one LRCLIB record: {"synced":[[secs,line]…]} or {"plain":"…"} or
+/// {"instrumental":true}, plus the names it matched.
+pub fn lyrics_view(record: &serde_json::Value) -> serde_json::Value {
+    let synced = parse_lrc(record["syncedLyrics"].as_str().unwrap_or(""));
+    let mut v = serde_json::json!({
+        "artist": record["artistName"].as_str().unwrap_or(""),
+        "track": record["trackName"].as_str().unwrap_or(""),
+    });
+    if !synced.is_empty() {
+        v["synced"] = serde_json::json!(synced);
+    } else if let Some(p) = record["plainLyrics"].as_str().filter(|p| !p.trim().is_empty()) {
+        v["plain"] = serde_json::json!(p.chars().take(20000).collect::<String>());
+    } else if record["instrumental"] == true {
+        v["instrumental"] = serde_json::json!(true);
+    } else {
+        v["none"] = serde_json::json!(true);
+    }
+    v
+}
+
 /// The process id in a Sidechain control socket's name, `sidechain-<pid>.sock`.
 pub fn socket_pid(name: &str) -> Option<u32> {
     name.strip_prefix("sidechain-")?.strip_suffix(".sock")?.parse().ok()
@@ -712,6 +833,40 @@ mod tests {
         let s = serde_json::json!({"level": {"smooth": 100, "target": -99}});
         let p = fx_part("level", &s).unwrap();
         assert!(p.contains("g=41:") && p.contains("r=0.0631"), "{p}");
+    }
+
+    #[test]
+    fn lrc_lines_parse_and_sort() {
+        let l = parse_lrc("[ar:Eurythmics]\n[00:12.42] Who am I to disagree\n[00:08.97] Sweet dreams are made of this\n[01:00.00][02:00.50]Chorus\n[03:10.00]\nno stamp");
+        assert_eq!(l.len(), 5);
+        assert_eq!(l[0], (8.97, "Sweet dreams are made of this".to_string()));
+        assert_eq!(l[2], (60.0, "Chorus".to_string()));
+        assert_eq!(l[3].0, 120.5);
+        assert_eq!(l[4], (190.0, String::new()));
+    }
+
+    #[test]
+    fn lyric_queries_lose_youtube_noise() {
+        assert_eq!(lyric_query("EurythmicsVEVO", "Eurythmics - Sweet Dreams (Are Made Of This) (Official Video)"), ("Eurythmics".into(), "Sweet Dreams (Are Made Of This)".into()));
+        assert_eq!(lyric_query("", "Daft Punk - Get Lucky ft. Pharrell Williams [4K Remaster]"), ("Daft Punk".into(), "Get Lucky".into()));
+        assert_eq!(lyric_query("Fleetwood Mac - Topic", "Dreams (2004 Remaster)"), ("Fleetwood Mac".into(), "Dreams".into()));
+        assert_eq!(lyric_query("Some Channel", "Other Band - Song"), ("Some Channel".into(), "Other Band - Song".into()), "a dash that isn't the artist stays");
+    }
+
+    #[test]
+    fn best_lyrics_prefer_synced_and_close_length() {
+        let r = serde_json::json!([
+            {"trackName":"A","duration":295.0,"syncedLyrics":"[00:01.00]x","plainLyrics":"x"},
+            {"trackName":"B","duration":217.0,"syncedLyrics":"","plainLyrics":"y"},
+            {"trackName":"C","duration":218.0,"syncedLyrics":"[00:01.00]z","plainLyrics":"z"},
+        ]);
+        assert_eq!(pick_lyrics(&r, 217.0).unwrap()["trackName"], "C");
+        assert_eq!(pick_lyrics(&r, 0.0).unwrap()["syncedLyrics"], "[00:01.00]x");
+        assert!(pick_lyrics(&r, 500.0).is_none());
+        let v = lyrics_view(&r[1]);
+        assert_eq!(v["plain"], "y");
+        assert!(lyrics_view(&serde_json::json!({"instrumental":true}))["instrumental"] == true);
+        assert_eq!(lyrics_view(&r[2])["synced"][0][1], "z");
     }
 
     #[test]

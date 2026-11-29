@@ -11,6 +11,7 @@ mod idle;
 mod info;
 mod library;
 mod logic;
+mod lyrics;
 mod midi;
 mod player;
 mod radio;
@@ -369,6 +370,19 @@ fn activate(app: &gtk4::Application, summon: Rc<Cell<bool>>) {
                     let (artist, title) = test_track().unwrap_or((artist, title));
                     info::lookup(&t, artist, title, m["fresh"].as_bool().unwrap_or(false), cookies_now());
                 }
+                "lyrics" => {
+                    // LYR-1 asks when the song changes (and only while it's in the rack).
+                    let (artist, title, dur) = if remote_mode {
+                        let now = r.status.lock().map(|s| s.clone()).unwrap_or_default();
+                        (now.artist, now.title, now.dur)
+                    } else {
+                        let now = p.status.lock().map(|s| s.clone()).unwrap_or_default();
+                        (now.artist, now.title, if now.station.is_empty() { now.dur } else { 0.0 })
+                    };
+                    let (artist, title) = test_track().unwrap_or((artist, title));
+                    let key = m["key"].as_str().unwrap_or("").chars().take(300).collect();
+                    lyrics::lookup(&t, key, artist, title, dur);
+                }
                 "playsong" if remote_mode => call(&w, "note", &[serde_json::json!("Top songs play through the YouTube Music source. In Remote mode, play them in your player.")]),
                 "playsong" => library::play_song(&t, cookies_now(), m["q"].as_str().unwrap_or("").chars().take(200).collect()),
                 // ---- first-run setup ----
@@ -629,6 +643,7 @@ fn activate(app: &gtk4::Application, summon: Rc<Cell<bool>>) {
                     started.set(true);
                     tick_player.play_next(&t);
                 }
+                Msg::Lyrics(v) => call(&tick_web, "lyrics", &[v]),
                 Msg::InfoStep(step) => call(&tick_web, "infostep", &[step]),
                 Msg::Info(answer) => {
                     let shown = match answer {

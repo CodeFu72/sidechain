@@ -142,6 +142,28 @@ body.onair #seek { pointer-events:none; }
 #presets button.on::before { background:var(--led); box-shadow:var(--glow); }
 #presets button:active { transform:translateY(1px); }
 
+/* ---- LYR-1 lyrics ------------------------------------------------------------------------------ */
+.lyrics { --face:linear-gradient(180deg,#1f4a52,#143840 60%,#0e2a30); }
+.lyrics .stamp { color:#d6f3ef; }
+#lyrow { display:grid; grid-template-columns:1fr auto; gap:8px; align-items:stretch; }
+#lylcd { height:96px; font-family:"Space Grotesk",sans-serif; }
+#lylines { position:absolute; left:0; right:0; top:0; padding:0 12px; transition:transform .45s cubic-bezier(.22,1,.36,1); will-change:transform; }
+#lylines .ln { font-size:12.5px; line-height:1.3; padding:3px 0; text-align:center; opacity:.32; transition:opacity .35s, color .35s, font-size .35s, text-shadow .35s; }
+#lylines .ln.now { opacity:1; font-size:15px; font-weight:700; color:var(--led); text-shadow:var(--glow); }
+#lylines .ln.near { opacity:.6; }
+#lylines .ln.gap { opacity:.25; letter-spacing:4px; }
+#lylcd.plain { overflow-y:auto; scrollbar-width:none; }
+#lylcd.plain #lylines { position:static; transform:none !important; padding:8px 12px; }
+#lylcd.plain .ln { opacity:.85; font-size:12px; padding:1px 0; }
+#lymsg { position:absolute; inset:0; display:none; place-items:center; text-align:center; padding:0 14px; font:600 9.5px/1.4 "Orbitron",sans-serif; letter-spacing:.8px; color:var(--led); text-shadow:var(--glow); z-index:1; }
+#lylcd.msg #lymsg { display:grid; }
+#lylcd.msg #lylines { display:none; }
+#lyacts { display:flex; flex-direction:column; justify-content:center; align-items:center; gap:4px; width:46px; }
+#lyacts .hw { width:40px; height:24px; font:800 12px/1 "Orbitron",sans-serif; }
+#lyoff { font:700 7px/1.2 "Orbitron",sans-serif; color:#d6f3ef; letter-spacing:.6px; text-align:center; }
+.unit.fc.light #lyoff { color:#1b1c1f; }
+#lyacts.off { visibility:hidden; }
+
 /* ---- INFO unit ------------------------------------------------------------------------------- */
 .info { --face:linear-gradient(180deg,#6b1f27,#4a141a 60%,#3d1015); }
 .info .stamp { color:#f3dfc9; }
@@ -462,6 +484,14 @@ body.remote #l-remote { display:block !important; }
     <div id="inforow">
       <button id="infobtn"><span class="led" id="infoled"></span>ARTIST INFO</button>
       <div class="lcd" id="infostat"><span id="infotext">Press for the band's story</span><div id="infoprog"><span class="track"><i id="infofill"></i></span><b id="infosecs"></b></div></div>
+    </div>
+  </section>
+
+  <section class="unit lyrics brushed" data-unit="lyrics" aria-label="Lyrics">
+    <div class="stamp"><span class="model">LYR-1 · LYRICS</span><span class="sub" id="lysub">From LRCLIB</span></div>
+    <div id="lyrow">
+      <div class="lcd msg" id="lylcd"><div id="lymsg">Lyrics show here when a song plays</div><div id="lylines"></div></div>
+      <div id="lyacts" class="off"><button class="hw" id="lyearly" title="Words come too late? Show them earlier">−</button><span id="lyoff">SYNC<br>0.0s</span><button class="hw" id="lylate" title="Words come too early? Show them later">+</button></div>
     </div>
   </section>
 
@@ -795,6 +825,56 @@ function drawInfo() {
     box.append(el("div", "fine", `Looked up ${via}${info.looked_up ? " on " + info.looked_up : ""}. Facts can be wrong; the sources have the details.`));
   }
 }
+
+// ---- LYR-1: lyrics in time with the song -------------------------------------------------------------
+// Sidechain sends the position about four times a second; between those the display counts on.
+let lyKey = "", lyWant = "", lyTimer = 0, lyData = null, lyIdx = -2, lyOff = 0, lyPos = 0, lyPosAt = 0, lyPaused = true, lyLive = false, lyRaf = 0;
+const lyShowing = () => !document.querySelector('[data-unit="lyrics"]').hidden;
+function lyMsg(text) { $("lylcd").classList.add("msg"); $("lylcd").classList.remove("plain"); $("lymsg").textContent = text; $("lyacts").classList.add("off"); }
+// Ask for the song's lyrics once its name has settled (the artist often arrives a moment later).
+function lyCheck() {
+  const key = artistNow || titleNow ? `${artistNow}|${titleNow}` : "";
+  if (!lyShowing() || key === lyWant) return;
+  lyWant = key; clearTimeout(lyTimer);
+  if (!key) { lyKey = ""; lyData = null; lyMsg("Lyrics show here when a song plays"); return; }
+  lyMsg("Looking for lyrics…");
+  lyTimer = setTimeout(() => { lyKey = key; lyOff = 0; send({cmd:"lyrics", key}); }, 1500);
+}
+function lyDraw() {
+  const v = lyData, box = $("lylines"), lcd = $("lylcd"); box.textContent = ""; lyIdx = -2;
+  cancelAnimationFrame(lyRaf); lyRaf = 0;
+  if (!v || v.none) { lyMsg("No lyrics found for this song"); $("lysub").textContent = "From LRCLIB"; return; }
+  if (v.instrumental) { lyMsg("♪ Instrumental ♪"); return; }
+  lcd.classList.remove("msg");
+  // Radio has no song position, so time-stamped lyrics show as plain text there.
+  const synced = v.synced && !lyLive;
+  const lines = synced ? v.synced : v.plain ? v.plain.split("\n").map(t => [0, t]) : v.synced.map(([, t]) => [0, t]);
+  lines.forEach(([, t]) => box.append(el("div", "ln" + (t.trim() ? "" : " gap"), t.trim() || "♪")));
+  lcd.classList.toggle("plain", !synced); lcd.scrollTop = 0;
+  $("lyacts").classList.toggle("off", !synced);
+  $("lysub").textContent = synced ? "In time · LRCLIB" : "Lyrics · LRCLIB";
+  showOff();
+  if (synced) lyRaf = requestAnimationFrame(lyFrame);
+}
+function lyFrame() {
+  lyRaf = 0;
+  if (!lyData || !lyData.synced || lyLive) return;
+  const t = lyPos + (lyPaused ? 0 : (performance.now() - lyPosAt) / 1000) + lyOff + 0.2;
+  const lines = lyData.synced; let i = -1;
+  for (let lo = 0, hi = lines.length - 1; lo <= hi;) { const mid = (lo + hi) >> 1; if (lines[mid][0] <= t) { i = mid; lo = mid + 1; } else hi = mid - 1; }
+  if (i !== lyIdx) {
+    lyIdx = i;
+    const rows = $("lylines").children, focus = rows[Math.max(i, 0)];
+    [...rows].forEach((r, j) => { r.classList.toggle("now", j === i); r.classList.toggle("near", Math.abs(j - i) === 1 && i >= 0); });
+    if (focus) $("lylines").style.transform = `translateY(${$("lylcd").clientHeight / 2 - focus.offsetTop - focus.offsetHeight / 2}px)`;
+  }
+  if (!document.hidden) lyRaf = requestAnimationFrame(lyFrame);
+}
+// Shown as how much the words are shifted: − earlier, + later.
+function showOff() { const d = -lyOff; $("lyoff").innerHTML = `SYNC<br>${d > 0 ? "+" : d < 0 ? "−" : ""}${Math.abs(d).toFixed(1)}s`; }
+$("lyearly").onclick = () => { lyOff = Math.min(5, lyOff + 0.5); showOff(); lyIdx = -2; };
+$("lylate").onclick = () => { lyOff = Math.max(-5, lyOff - 0.5); showOff(); lyIdx = -2; };
+document.addEventListener("visibilitychange", () => { if (!document.hidden && !lyRaf && lyData?.synced) lyRaf = requestAnimationFrame(lyFrame); });
 
 // ---- engineering: the rack turns around to an EQ patch bay -----------------------------------
 const LEVELS = [12, 9, 6, 3, 0, -3, -6, -9, -12];
@@ -1194,7 +1274,7 @@ const metersShowing = () => !document.querySelector('[data-unit="meters"]').hidd
 const FRONT = [
   {id:"deck", name:"DECK-1", what:"Now playing and transport"}, {id:"mixer", name:"MX-6", what:"Volume and EQ"},
   {id:"fx", name:"FX-7", what:"Effects"}, {id:"meters", name:"VU-2", what:"VU meter and spectrum"},
-  {id:"info", name:"AI-1", what:"Artist Info"}, {id:"library", name:"LIB-3", what:"Your music"},
+  {id:"info", name:"AI-1", what:"Artist Info"}, {id:"lyrics", name:"LYR-1", what:"Lyrics, in time with the song"}, {id:"library", name:"LIB-3", what:"Your music"},
 ];
 const FACES = { "":["", "Factory"], graphite:["linear-gradient(180deg,#3a3d44,#26282d)", "dark"], silver:["linear-gradient(180deg,#c6c9cf,#959aa1)", "light"],
   oxblood:["linear-gradient(180deg,#6b1f27,#3d1015)", "dark"], midnight:["linear-gradient(180deg,#26313c,#151c24)", "dark"], forest:["linear-gradient(180deg,#2c4a36,#16271c)", "dark"],
@@ -1202,7 +1282,7 @@ const FACES = { "":["", "Factory"], graphite:["linear-gradient(180deg,#3a3d44,#2
 let rack = { order:FRONT.map(u => u.id), hidden:[], colors:{} };
 function applyRack() {
   const front = $("front"), bottom = front.querySelector(".rail.bottom");
-  const order = [...rack.order.filter(id => FRONT.some(u => u.id === id)), ...FRONT.map(u => u.id).filter(id => !rack.order.includes(id))];
+  const order = fullOrder();
   order.forEach(id => { const n = front.querySelector(`[data-unit="${id}"]`); front.insertBefore(n, bottom); n.hidden = rack.hidden.includes(id) && id !== "deck"; });
   FRONT.forEach(({id}) => {
     const n = front.querySelector(`[data-unit="${id}"]`), c = FACES[rack.colors[id] || ""];
@@ -1210,11 +1290,22 @@ function applyRack() {
     if (c && c[0]) { n.classList.add("fc", c[1]); n.style.setProperty("--fc", c[0]); } else n.style.removeProperty("--fc");
   });
   send({cmd:"meters", on:metersShowing()});
+  lyCheck();
+}
+// The saved order, with units added since (like LYR-1) placed after the unit they follow in FRONT.
+function fullOrder() {
+  const order = rack.order.filter(id => FRONT.some(u => u.id === id));
+  FRONT.forEach((u, i) => {
+    if (order.includes(u.id)) return;
+    const after = i > 0 ? order.indexOf(FRONT[i - 1].id) : -1;
+    order.splice(after + 1, 0, u.id);
+  });
+  return order;
 }
 function saveRack() { applyRack(); drawRackEditor(); send({cmd:"rack", v:rack}); }
 function drawRackEditor() {
   const box = $("runits"); box.textContent = "";
-  const order = [...rack.order, ...FRONT.map(u => u.id).filter(id => !rack.order.includes(id))];
+  const order = fullOrder();
   order.forEach((id, i) => {
     const u = FRONT.find(x => x.id === id); if (!u) return;
     const row = el("div", "urow"), mv = el("div", "mv");
@@ -1403,6 +1494,9 @@ window.sidechain = {
     if (s.loading) { if (!s.artist) $("artist").textContent = "Getting it from YouTube, a few seconds…"; }
     const was = artistNow;
     artistNow = s.artist || ""; titleNow = s.title || "";
+    lyPos = s.pos || 0; lyPosAt = performance.now(); lyPaused = !!s.paused || !!s.loading;
+    if (lyLive !== !!s.station) { lyLive = !!s.station; if (lyData) lyDraw(); }
+    if (!s.loading) lyCheck();
     // A new artist: an old error or "saved" line no longer applies (a lookup in progress keeps going).
     if (artistNow !== was && !infoBusy && infoFor !== artistNow) status("Press for the band's story", "");
     $("playicon").innerHTML = s.paused ? PLAY : PAUSE; $("playword").textContent = s.paused ? "PLAY" : "PAUSE";
@@ -1490,6 +1584,10 @@ window.sidechain = {
       }[r.why] || `No YouTube Music login found in ${name}. Sign in at music.youtube.com there, close the browser, and try again.`;
       sstat(why, "err");
     }
+  },
+  lyrics(v) {
+    if (v.key !== lyKey) return; // an answer for a song that's already gone
+    lyData = v; lyDraw();
   },
   infostep(s) {
     if (!infoBusy) return;
