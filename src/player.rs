@@ -119,7 +119,12 @@ impl Player {
 
     /// Play one track right away, keeping the rest of the queue after it.
     pub fn play_next(&self, track: &Track) {
-        self.send(json!(["loadfile", format!("https://www.youtube.com/watch?v={}", track.id), "insert-next-play"]));
+        // "insert-next-play" only starts it when nothing is playing, so queue it next and skip to it.
+        let idle = self.status.lock().map(|s| s.idle).unwrap_or(true);
+        self.send(json!(["loadfile", format!("https://www.youtube.com/watch?v={}", track.id), if idle { "append-play" } else { "insert-next" }]));
+        if !idle {
+            self.send(json!(["playlist-next", "force"]));
+        }
         self.send(json!(["set_property", "pause", false]));
     }
 
