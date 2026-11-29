@@ -4,6 +4,7 @@
 
 use crate::library::Msg;
 use std::path::PathBuf;
+use std::os::unix::process::CommandExt;
 use std::process::{Command, Stdio};
 use std::sync::mpsc::Sender;
 use std::time::Duration;
@@ -87,6 +88,7 @@ fn find(artist: &str, song: &str, fresh: bool, cookies: Option<&str>) -> Result<
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::null())
+        .process_group(0) // so a timeout stops everything it started
         .spawn()
         .map_err(|_| "Couldn't start Claude Code.".to_string())?;
     // Read the answer while Claude works, so a long answer can never fill the pipe and stall it.
@@ -102,6 +104,7 @@ fn find(artist: &str, song: &str, fresh: bool, cookies: Option<&str>) -> Result<
         match child.try_wait() {
             Ok(Some(_)) => break,
             Ok(None) if started.elapsed() > GIVE_UP_AFTER => {
+                unsafe { libc::kill(-(child.id() as i32), libc::SIGKILL); }
                 let _ = child.kill();
                 let _ = child.wait();
                 return Err("The lookup took too long. Try again in a bit.".into());

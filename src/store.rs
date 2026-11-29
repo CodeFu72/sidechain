@@ -86,7 +86,12 @@ pub fn save_ready(link: &ReadyLink) {
 /// The saved link, only if YouTube says it's still good for at least ten more minutes.
 pub fn load_ready(now_unix: u64) -> Option<ReadyLink> {
     let link: ReadyLink = serde_json::from_str(&std::fs::read_to_string(path().with_file_name("ready.json")).ok()?).ok()?;
-    (crate::logic::link_expires(&link.url)? > now_unix + 600).then_some(link)
+    (link.url.starts_with("https://") && crate::logic::link_expires(&link.url)? > now_unix + 600).then_some(link)
+}
+
+/// Delete the saved link (used, expired, or the login or source changed).
+pub fn forget_ready() {
+    let _ = std::fs::remove_file(path().with_file_name("ready.json"));
 }
 
 fn liked_path() -> PathBuf {
@@ -137,7 +142,8 @@ pub fn write_private(p: &Path, text: &str) {
         private_dir(dir);
     }
     let tmp = p.with_extension("tmp");
-    let ok = std::fs::OpenOptions::new().write(true).create(true).truncate(true).mode(0o600).open(&tmp)
+    let _ = std::fs::remove_file(&tmp); // a leftover temp file could have looser permissions
+    let ok = std::fs::OpenOptions::new().write(true).create_new(true).mode(0o600).open(&tmp)
         .and_then(|mut f| f.write_all(text.as_bytes()));
     if ok.is_ok() {
         let _ = std::fs::rename(tmp, p);

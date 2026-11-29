@@ -17,8 +17,6 @@ pub enum Msg {
     Info(Result<serde_json::Value, String>),
     LoginOk(String, Vec<Track>),
     LoginFailed(String, String),
-    /// A song's audio link fetched ahead: (playlist position, video id, link, title, artist).
-    Ready(usize, String, String, String, String),
     Problem(String),
 }
 
@@ -27,7 +25,9 @@ pub enum Msg {
 fn run_for(mut cmd: Command, limit: std::time::Duration) -> Result<std::process::Output, String> {
     use std::io::Read;
     use std::process::Stdio;
-    let mut child = cmd.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().map_err(|e| format!("couldn't run yt-dlp: {e}"))?;
+    // Its own process group, so a timeout also stops the helpers it starts (node, deno).
+    let mut child = std::os::unix::process::CommandExt::process_group(cmd.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped()), 0)
+        .spawn().map_err(|e| format!("couldn't run yt-dlp: {e}"))?;
     let (mut out, mut err) = (child.stdout.take().unwrap(), child.stderr.take().unwrap());
     let reader = std::thread::spawn(move || { let mut v = Vec::new(); let _ = out.read_to_end(&mut v); v });
     let errors = std::thread::spawn(move || { let mut v = Vec::new(); let _ = err.read_to_end(&mut v); v });
@@ -36,6 +36,7 @@ fn run_for(mut cmd: Command, limit: std::time::Duration) -> Result<std::process:
         match child.try_wait() {
             Ok(Some(s)) => break s,
             Ok(None) if started.elapsed() > limit => {
+                unsafe { libc::kill(-(child.id() as i32), libc::SIGKILL); }
                 let _ = child.kill();
                 let _ = child.wait();
                 return Err("timed out".into());
@@ -129,35 +130,30 @@ pub fn test_login(tx: &Sender<Msg>, browser: String) {
     });
 }
 
-/// Fetch the audio link for the song up next while the current one plays, so it starts right away.
-/// SIDECHAIN_RESOLVER=<program> stands in for yt-dlp (it gets the YouTube link as its argument).
-pub fn fetch_ahead(tx: &Sender<Msg>, cookies: Option<String>, at: usize, track: Track) {
-    let tx = tx.clone();
-    std::thread::spawn(move || {
-        let page = format!("https://www.youtube.com/watch?v={}", track.id);
-        let cmd = match std::env::var("SIDECHAIN_RESOLVER") {
-            Ok(program) => {
-                let mut c = Command::new(program);
-                c.arg(&page);
-                c
-            }
-            Err(_) => {
-                let mut c = Command::new("yt-dlp");
-                if let Some(js) = crate::deps::js_runtime() {
-                    c.args(["--js-runtimes", js]);
-                }
-                c.args(["--no-playlist", "--no-warnings", "-f", "bestaudio/best", "--print", "%(artist,creator,uploader)s\t%(title)s\t%(url)s"]);
-                if let Some(c2) = cookies.as_deref() {
-                    c.args(["--cookies-from-browser", c2]);
-                }
-                c.arg(&page);
-                c
-            }
-        };
-        if let Ok(out) = run_for(cmd, std::time::Duration::from_secs(60)) {
-            if let Some((artist, title, url)) = crate::logic::parse_ready(&String::from_utf8_lossy(&out.stdout)) {
-                let _ = tx.send(Msg::Ready(at, track.id, url, title, artist));
-            }
+/// A song's direct audio link with its artist and title, from yt-dlp (or SIDECHAIN_RESOLVER in tests).
+/// Blocking; the player calls it on a background thread.
+pub fn resolve(id: &str, cookies: Option<&str>) -> Option<(String, String, String)> {
+    let page = format!("https://www.youtube.com/watch?v={id}");
+    let test = std::env::var("SIDECHAIN_RESOLVER").ok();
+    let cmd = match &test {
+        Some(program) => {
+            let mut c = Command::new(program);
+            c.arg(&page);
+            c
         }
-    });
+        None => {
+            let mut c = Command::new("yt-dlp");
+            if let Some(js) = crate::deps::js_runtime() {
+                c.args(["--js-runtimes", js]);
+            }
+            c.args(["--no-playlist", "--no-warnings", "-f", "bestaudio/best", "--print", "%(artist,creator,uploader)s\t%(title)s\t%(url)s"]);
+            if let Some(c2) = cookies {
+                c.args(["--cookies-from-browser", c2]);
+            }
+            c.arg(&page);
+            c
+        }
+    };
+    let out = run_for(cmd, std::time::Duration::from_secs(60)).ok()?;
+    crate::logic::parse_ready(&String::from_utf8_lossy(&out.stdout), test.is_some())
 }

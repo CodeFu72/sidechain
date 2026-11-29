@@ -76,11 +76,12 @@ pub fn link_expires(url: &str) -> Option<u64> {
 }
 
 /// yt-dlp's "artist<TAB>title<TAB>link" line for a song fetched ahead of time.
-pub fn parse_ready(output: &str) -> Option<(String, String, String)> {
+/// Local files are only accepted from the test stand-in (`allow_files`).
+pub fn parse_ready(output: &str, allow_files: bool) -> Option<(String, String, String)> {
     let line = output.lines().rev().find(|l| l.matches('\t').count() >= 2)?;
     let mut parts = line.splitn(3, '\t');
     let (artist, title, url) = (parts.next()?.trim(), parts.next()?.trim(), parts.next()?.trim());
-    let ok = url.starts_with("https://") || url.starts_with("file://");
+    let ok = url.starts_with("https://") || (allow_files && url.starts_with("file://"));
     let artist = if artist == "NA" { "" } else { artist };
     (ok && !title.is_empty()).then(|| (artist.trim_end_matches(" - Topic").to_string(), title.to_string(), url.to_string()))
 }
@@ -97,11 +98,6 @@ pub fn login_problem(error: &str) -> &'static str {
     } else {
         "signin"
     }
-}
-
-/// The YouTube video id in a watch URL, or "" for anything else.
-pub fn video_id(path: &str) -> String {
-    path.split_once("v=").map_or("", |(_, rest)| rest.split('&').next().unwrap_or("")).to_string()
 }
 
 /// The artist from mpv's metadata. Plain videos and mixes have no artist tag, so the channel stands
@@ -521,13 +517,6 @@ mod tests {
     }
 
     #[test]
-    fn video_ids_come_from_watch_urls_only() {
-        assert_eq!(video_id("https://www.youtube.com/watch?v=UFFa0QoHWvE"), "UFFa0QoHWvE");
-        assert_eq!(video_id("https://www.youtube.com/watch?v=abc&list=x"), "abc");
-        assert_eq!(video_id(""), "");
-    }
-
-    #[test]
     fn artist_comes_from_the_tag_then_the_channel() {
         let tagged = serde_json::json!({"Artist": "Seatbelts, Yoko Kanno", "Uploader": "SEATBELTS - Topic"});
         assert_eq!(artist_from(&tagged), "Seatbelts, Yoko Kanno");
@@ -706,11 +695,13 @@ mod tests {
     #[test]
     fn fetched_ahead_links_parse() {
         let out = "WARNING: something\nThe Cure\tLovesong\thttps://rr3.googlevideo.com/videoplayback?x=1&y=2\n";
-        assert_eq!(parse_ready(out), Some(("The Cure".into(), "Lovesong".into(), "https://rr3.googlevideo.com/videoplayback?x=1&y=2".into())));
-        assert_eq!(parse_ready("NA\tSong\thttps://a/b").unwrap().0, "");
-        assert_eq!(parse_ready("SEATBELTS - Topic\tTank!\thttps://a/b").unwrap().0, "SEATBELTS");
-        assert!(parse_ready("x\ty\tjavascript:alert(1)").is_none());
-        assert!(parse_ready("ERROR: Sign in to confirm").is_none());
+        assert_eq!(parse_ready(out, false), Some(("The Cure".into(), "Lovesong".into(), "https://rr3.googlevideo.com/videoplayback?x=1&y=2".into())));
+        assert_eq!(parse_ready("NA\tSong\thttps://a/b", false).unwrap().0, "");
+        assert_eq!(parse_ready("SEATBELTS - Topic\tTank!\thttps://a/b", false).unwrap().0, "SEATBELTS");
+        assert!(parse_ready("x\ty\tjavascript:alert(1)", false).is_none());
+        assert!(parse_ready("x\ty\tfile:///etc/passwd", false).is_none(), "local files only from the test stand-in");
+        assert!(parse_ready("x\ty\tfile:///tmp/a.wav", true).is_some());
+        assert!(parse_ready("ERROR: Sign in to confirm", false).is_none());
     }
 
     #[test]

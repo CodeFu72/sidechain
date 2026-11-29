@@ -2,6 +2,7 @@
 
 ## 0.1.0-alpha.1 — first public release (2026-11-28)
 
+- A second read-only review (Gemini 4 Neon High) of the newest features found 13 issues; all 13 are fixed. The biggest change: Sidechain now owns the queue and mpv only holds the song that's playing, so pressing Next as a fetched link arrives can no longer cut off a song. Also: songs that won't load stop after five in a row instead of looping; the deck says when nothing's playing; Previous restarts the song or goes back; the saved link is checked and deleted when used; Reset while bypassed can't blip the old sound; background helpers sleep completely while unused.
 - Faster song changes: while a song plays, Sidechain fetches the next song's audio link in the background, so Next and the automatic change start right away. Shuffling now happens in Sidechain, so the first song isn't fetched twice.
 - Top songs in Artist Info play right away.
 - The first song starts right away when you reopen Sidechain within a few hours (the last link fetched ahead is saved until YouTube says it expires). While any song is still loading, the deck says FETCHING and the position lights run a chase, so it never looks stuck.

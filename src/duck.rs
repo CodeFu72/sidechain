@@ -7,7 +7,8 @@ use std::sync::Arc;
 use std::time::Duration;
 
 pub struct Duck {
-    pub enabled: AtomicBool,
+    /// On only while ducking is patched in and Sidechain is playing; the watcher sleeps otherwise.
+    pub enabled: crate::gate::Gate,
     pub others: AtomicBool,
 }
 
@@ -21,14 +22,14 @@ pub fn others_playing(pactl_json: &str) -> bool {
 }
 
 pub fn watch() -> Arc<Duck> {
-    let duck = Arc::new(Duck { enabled: AtomicBool::new(false), others: AtomicBool::new(false) });
+    let duck = Arc::new(Duck { enabled: crate::gate::Gate::default(), others: AtomicBool::new(false) });
     let d = duck.clone();
     std::thread::spawn(move || loop {
-        std::thread::sleep(Duration::from_millis(500));
-        if !d.enabled.load(Ordering::Relaxed) {
+        if !d.enabled.is_on() {
             d.others.store(false, Ordering::Relaxed);
-            continue;
+            d.enabled.wait_on();
         }
+        std::thread::sleep(Duration::from_millis(500));
         let out = Command::new("pactl").args(["-f", "json", "list", "sink-inputs"]).stderr(Stdio::null()).output();
         let playing = out.map(|o| others_playing(&String::from_utf8_lossy(&o.stdout))).unwrap_or(false);
         d.others.store(playing, Ordering::Relaxed);

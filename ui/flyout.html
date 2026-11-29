@@ -362,6 +362,7 @@ body.learning [data-mid].target { outline:2px solid #c99bff; box-shadow:0 0 14px
 body.remote .mixer .stamp .sub::after { content:" · YouTube Music only"; }
 body.remote #tabs, body.remote #q, body.remote #listwrap .list:not(#l-remote), body.remote #shuffle { display:none !important; }
 body.remote #transport { grid-template-columns:34px 1fr repeat(2,34px); }
+body.remote #bypass { display:none; }
 #l-remote { display:none !important; }
 body.remote #l-remote { display:block !important; }
 #note { position:absolute; left:calc(var(--ear) + 6px); right:calc(var(--ear) + 6px); bottom:18px; z-index:9; padding:8px 11px; border-radius:4px; display:none;
@@ -605,7 +606,7 @@ const eqKnobs = BANDS.map((b, i) => makeKnob({label:b, mid:"eq." + i, min:-RANGE
 eqKnobs.forEach(k => $("knobs").append(k.el));
 const eqNow = () => eqKnobs.map(k => k.get());
 function markPreset() { const now = eqNow(); document.querySelectorAll("#presets button").forEach(b => b.classList.toggle("on", PRESETS[b.dataset.p].every((x, i) => x === now[i]))); }
-function sendEq() { clearTimeout(eqTimer); eqTimer = setTimeout(() => send({cmd:"eq", v:eqNow()}), 50); markPreset(); }
+function sendEq(now) { clearTimeout(eqTimer); if (now) send({cmd:"eq", v:eqNow()}); else eqTimer = setTimeout(() => send({cmd:"eq", v:eqNow()}), 50); markPreset(); }
 for (const name of Object.keys(PRESETS)) {
   const b = el("button", "", name); b.dataset.p = name;
   b.onclick = () => { PRESETS[name].forEach((x, i) => eqKnobs[i].set(x)); sendEq(); };
@@ -695,7 +696,7 @@ function drawInfo() {
     box.append(el("div", "hint", "Click a song to play it now. Your queue carries on after."));
     (info.top_songs || []).forEach((s, i) => {
       const r = el("div", "song"); r.append(el("span", "n", String(i + 1).padStart(2, "0")), el("span", "", s.title), el("span", "go", "▶"), el("span", "y", s.year || ""));
-      r.onclick = () => { send({cmd:"playsong", q:`${info.artist || infoFor} ${s.title}`}); status(`Cueing “${s.title}”`, "ok"); };
+      r.onclick = () => { send({cmd:"playsong", q:`${info.artist || infoFor} ${s.title}`}); if (!document.body.classList.contains("remote")) status(`Cueing “${s.title}”`, "ok"); };
       box.append(r);
     });
   }
@@ -885,6 +886,7 @@ function chainOf(cables) {
 }
 const duckOn = () => fx.cables.some(c => c[0] === "apps.out" && c[1] === "duck.sc");
 const active = u => u === "duck" ? duckOn() : chainOf(fx.cables).includes(u);
+function sendFxNow() { clearTimeout(fxTimer); send({cmd:"fx", v:{cables:fx.cables, params:fx.params, chain:chainOf(fx.cables), duck:duckOn()}}); drawFxFront(false); drawFxCables(); }
 function sendFx() {
   clearTimeout(fxTimer);
   fxTimer = setTimeout(() => send({cmd:"fx", v:{cables:fx.cables, params:fx.params, chain:chainOf(fx.cables), duck:duckOn()}}), 60);
@@ -1127,7 +1129,7 @@ function drawPatches() {
   const box = $("rpatches"); box.textContent = "";
   const row = (name, p, mine) => {
     const r = el("div", "prow"), n = el("span", "nm2", name); n.append(el("small", "", mine ? p.saved || "" : "factory"));
-    const load = el("button", "hw", "LOAD"); load.onclick = () => { loadPatch(p); sstatNote(`Loaded “${name}”.`); };
+    const load = el("button", "hw", "LOAD"); load.onclick = () => { loadPatch(p); sstatNote(bypassed ? `Loaded “${name}”. BYPASS is on, so you'll hear it when you turn BYPASS off.` : `Loaded “${name}”.`); };
     r.append(n, load);
     if (mine) { const del = el("button", "hw", "✕"); del.title = "Delete"; del.onclick = () => { delete patches[name]; send({cmd:"patches", v:patches}); drawPatches(); }; r.append(del); }
     box.append(r);
@@ -1216,16 +1218,22 @@ function setBypass(on, tell = true) {
   document.body.classList.toggle("bypassed", on);
   if (tell) { send({cmd:"bypass", on}); window.sidechain.note(on ? "Bypass on: you're hearing the track as it was mixed. Your settings are kept." : "Bypass off: your EQ and effects are back."); }
 }
-$("bypass").onclick = () => setBypass(!bypassed);
+$("bypass").onclick = () => { if (setupLocked()) return; setBypass(!bypassed); };
 $("bypass").dataset.mid = "btn.bypass";
 BUTTONS["btn.bypass"] = ["Bypass", () => setBypass(!bypassed)];
 
 // Reset to clean, with an undo in case it was a mistake.
 function resetClean() {
-  const before = { eq:eqNow(), fx:JSON.parse(JSON.stringify(fx)) };
-  loadPatch(FACTORY["Clean"]);
-  if (bypassed) setBypass(false, true);
-  noteAction("Reset to clean: flat EQ, no effects.", "UNDO", () => loadPatch(before));
+  const before = { eq:eqNow(), fx:JSON.parse(JSON.stringify(fx)) }, wasBypassed = bypassed;
+  // The clean settings reach the player before bypass turns off, so the old sound never plays.
+  FACTORY["Clean"].eq.forEach((x, i) => eqKnobs[i].set(x)); sendEq(true);
+  fx = JSON.parse(JSON.stringify(FACTORY["Clean"].fx)); sendFxNow(); drawFxFront();
+  if (bypassed) setBypass(false, false), send({cmd:"bypass", on:false});
+  noteAction("Reset to clean: flat EQ, no effects.", "UNDO", () => {
+    before.eq.forEach((x, i) => eqKnobs[i].set(x)); sendEq(true);
+    fx = before.fx; sendFxNow(); drawFxFront();
+    if (wasBypassed) setBypass(true, true);
+  });
 }
 function noteAction(text, label, fn) {
   const n = $("note"); n.textContent = text;

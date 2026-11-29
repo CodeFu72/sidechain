@@ -6,7 +6,6 @@
 use std::io::Read;
 use std::os::unix::process::CommandExt;
 use std::process::{Command, Stdio};
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -341,7 +340,7 @@ fn find_stream(client_name: &str) -> Option<String> {
     })
 }
 
-fn capture(serial: &str, active: &AtomicBool, on_samples: &mut impl FnMut(&[f32])) {
+fn capture(serial: &str, active: &crate::gate::Gate, on_samples: &mut impl FnMut(&[f32])) {
     let properties = format!("{{ target.object={serial} node.dont-fallback=true node.dont-reconnect=true node.passive=true }}");
     let mut cmd = Command::new("pw-record");
     cmd.args(["--target", serial, "-P", &properties, "--rate", &RATE.to_string(), "--channels", "1", "--format", "f32", "--raw", "-"])
@@ -358,8 +357,24 @@ fn capture(serial: &str, active: &AtomicBool, on_samples: &mut impl FnMut(&[f32]
     let Some(mut out) = child.stdout.take() else { return };
     let mut bytes = [0u8; HOP * 4];
     let mut samples: Vec<f32> = Vec::with_capacity(HOP);
-    // Stop listening as soon as nobody can see the beat light or meters.
-    while active.load(Ordering::Relaxed) && out.read_exact(&mut bytes).is_ok() {
+    // Stop listening as soon as nobody can see the beat light or meters, even while paused (when
+    // no audio arrives): wait for data at most a third of a second, then look at the switch again.
+    let fd = std::os::fd::AsRawFd::as_raw_fd(&out);
+    loop {
+        if !active.is_on() {
+            break;
+        }
+        let mut poll = libc::pollfd { fd, events: libc::POLLIN, revents: 0 };
+        let ready = unsafe { libc::poll(&mut poll, 1, 300) };
+        if ready < 0 {
+            break;
+        }
+        if ready == 0 {
+            continue;
+        }
+        if out.read_exact(&mut bytes).is_err() {
+            break;
+        }
         samples.clear();
         samples.extend(bytes.chunks_exact(4).map(|b| f32::from_le_bytes([b[0], b[1], b[2], b[3]])));
         on_samples(&samples);
@@ -372,16 +387,13 @@ fn capture(serial: &str, active: &AtomicBool, on_samples: &mut impl FnMut(&[f32]
 /// this keeps looking, and the tempo carries over until the new song says otherwise.
 /// `active` is on only while the rack is out and music is playing; otherwise nothing is captured
 /// or looked up.
-pub fn follow(client_name: String, active: Arc<AtomicBool>) -> Arc<Mutex<Beat>> {
+pub fn follow(client_name: String, active: Arc<crate::gate::Gate>) -> Arc<Mutex<Beat>> {
     let shared = Arc::new(Mutex::new(Beat::default()));
     let out = shared.clone();
     std::thread::spawn(move || {
         let mut tracker = Tracker::default();
         loop {
-            if !active.load(Ordering::Relaxed) {
-                std::thread::sleep(Duration::from_millis(500));
-                continue;
-            }
+            active.wait_on(); // asleep while the rack is closed or nothing plays
             match std::env::var("SIDECHAIN_BEAT_TARGET").ok().or_else(|| find_stream(&client_name)) {
                 Some(serial) => capture(&serial, &active, &mut |samples| {
                     tracker.feed(samples);

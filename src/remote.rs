@@ -31,6 +31,7 @@ pub struct Remote {
     pub active: AtomicBool,
     pub watching: AtomicBool,
     pub status: Mutex<Status>,
+    running: crate::gate::Gate,
     /// The bus name actually being driven right now.
     current: Mutex<String>,
 }
@@ -44,16 +45,30 @@ impl Remote {
             active: AtomicBool::new(active),
             watching: AtomicBool::new(false),
             status: Mutex::new(Status::default()),
+            running: crate::gate::Gate::default(),
             current: Mutex::new(String::new()),
         });
         let r = remote.clone();
         std::thread::spawn(move || loop {
+            r.running.wait_on(); // asleep unless Remote mode is on and the rack is out
             std::thread::sleep(Duration::from_millis(700));
             if r.active.load(Ordering::Relaxed) && r.watching.load(Ordering::Relaxed) {
                 r.poll();
             }
         });
         remote
+    }
+
+    /// Remote mode on or off.
+    pub fn set_active(&self, on: bool) {
+        self.active.store(on, Ordering::Relaxed);
+        self.running.set(on && self.watching.load(Ordering::Relaxed));
+    }
+
+    /// The rack is out (so the deck needs fresh status) or not.
+    pub fn set_watching(&self, on: bool) {
+        self.watching.store(on, Ordering::Relaxed);
+        self.running.set(on && self.active.load(Ordering::Relaxed));
     }
 
     fn get(&self, bus: &str, iface: &str, prop: &str) -> Option<glib::Variant> {

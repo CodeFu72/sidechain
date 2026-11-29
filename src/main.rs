@@ -5,6 +5,7 @@
 mod beat;
 mod deps;
 mod duck;
+mod gate;
 mod hypr;
 mod idle;
 mod info;
@@ -213,7 +214,6 @@ fn activate(app: &gtk4::Application, summon: Rc<Cell<bool>>) {
         apply_sound(&player, &set);
     }
     let ducker = duck::watch();
-    ducker.enabled.store(logic::duck_of(&settings.borrow().fx).0, Ordering::Relaxed);
 
     // ---- the panel: a rack of controls ----
     let screen = focused_screen().unwrap_or((0.0, 0.0, 1200.0, 675.0));
@@ -231,13 +231,14 @@ fn activate(app: &gtk4::Application, summon: Rc<Cell<bool>>) {
     panel.set_margin(Edge::Right, -panel_px.get());
     panel.set_keyboard_mode(KeyboardMode::OnDemand);
 
-    let beat_active = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let beat_active = std::sync::Arc::new(gate::Gate::default());
     let heard = beat::follow(player.client_name.clone(), beat_active.clone());
     let (tx, rx) = mpsc::channel::<Msg>();
     let liked: Rc<RefCell<Vec<Track>>> = Rc::default();
     let playlists: Rc<RefCell<Vec<Track>>> = Rc::default();
     let results: Rc<RefCell<Vec<Track>>> = Rc::default();
     let typing = Rc::new(Cell::new(false));
+    let started_now = Rc::new(Cell::new(false));
     let gain = Rc::new(Cell::new(1.0f64)); // the duck's current level, 1 = full volume
     let meters_on = Rc::new(Cell::new(false));
     let midi_in = midi::watch();
@@ -262,7 +263,8 @@ fn activate(app: &gtk4::Application, summon: Rc<Cell<bool>>) {
         let gain = gain.clone();
         let mtr = meters_on.clone();
         let vs = vis.clone();
-        let (a, p, st, l, pl, res, t, c, ty, w, r, dk) = (app.clone(), player.clone(), settings.clone(), liked.clone(), playlists.clone(), results.clone(), tx.clone(), cookies.clone(), typing.clone(), web.clone(), remote.clone(), ducker.clone());
+        let begun = started_now.clone();
+        let (a, p, st, l, pl, res, t, c, ty, w, r) = (app.clone(), player.clone(), settings.clone(), liked.clone(), playlists.clone(), results.clone(), tx.clone(), cookies.clone(), typing.clone(), web.clone(), remote.clone());
         manager.connect_script_message_received(Some("sidechain"), move |_, value| {
             let Ok(m) = serde_json::from_str::<serde_json::Value>(&value.to_str()) else { return };
             let remote_mode = st.borrow().source == "remote";
@@ -285,7 +287,10 @@ fn activate(app: &gtk4::Application, summon: Rc<Cell<bool>>) {
                 "next" => p.next(),
                 "prev" => p.previous(),
                 "shuffle" | "play" | "playlist" if remote_mode => {} // these play through YouTube Music
-                "shuffle" => p.play(&l.borrow(), 0, true),
+                "shuffle" => {
+                    begun.set(true);
+                    p.play(&l.borrow(), 0, true, true);
+                }
                 "quit" => a.quit(),
                 "seek" => p.seek(m["v"].as_f64().unwrap_or(0.0)),
                 "volume" => {
@@ -302,15 +307,18 @@ fn activate(app: &gtk4::Application, summon: Rc<Cell<bool>>) {
                     if let Ok(values) = serde_json::from_value::<[f64; 6]>(m["v"].clone()) {
                         let mut set = st.borrow_mut();
                         set.eq = values;
-                        apply_sound(&p, &set);
+                        if !set.bypass {
+                            apply_sound(&p, &set);
+                        }
                         store::save(&set);
                     }
                 }
                 "fx" => {
                     let mut set = st.borrow_mut();
                     set.fx = m["v"].clone();
-                    apply_sound(&p, &set);
-                    dk.enabled.store(logic::duck_of(&set.fx).0, Ordering::Relaxed);
+                    if !set.bypass {
+                        apply_sound(&p, &set);
+                    }
                     store::save(&set);
                 }
                 "rack" | "patches" | "midi_map" => {
@@ -377,7 +385,8 @@ fn activate(app: &gtk4::Application, summon: Rc<Cell<bool>>) {
                     if let Ok(mut target) = r.target.lock() {
                         *target = player_name;
                     }
-                    r.active.store(true, Ordering::Relaxed);
+                    r.set_active(true);
+                    store::forget_ready();
                     p.pause();
                     call(&w, "mode", &[serde_json::json!("remote")]);
                 }
@@ -392,14 +401,15 @@ fn activate(app: &gtk4::Application, summon: Rc<Cell<bool>>) {
                 "open" => open_link(m["url"].as_str().unwrap_or("")),
                 "playlist" => {
                     if let Some(item) = pl.borrow().get(m["i"].as_u64().unwrap_or(0) as usize) {
+                        begun.set(true);
                         library::play_playlist(&t, cookies_now(), item.id.clone());
                     }
                 }
                 "play" => {
                     let i = m["i"].as_u64().unwrap_or(0) as usize;
                     match m["list"].as_str() {
-                        Some("search") => p.play(&res.borrow(), i, false),
-                        _ => p.play(&l.borrow(), i, false),
+                        Some("search") => { begun.set(true); p.play(&res.borrow(), i, false, false) }
+                        _ => { begun.set(true); p.play(&l.borrow(), i, false, true) }
                     }
                 }
                 _ => {}
@@ -485,7 +495,9 @@ fn activate(app: &gtk4::Application, summon: Rc<Cell<bool>>) {
         vis.borrow_mut().pinned = true; // first-run setup stays out until it's done
     }
 
-    let started = Cell::new(false);
+    // Whether music has been started (so a late Liked list doesn't replace what you picked).
+    started_now.set(false);
+    let started = started_now.clone();
     if demo() {
         *liked.borrow_mut() = demo_tracks();
     } else if let Ok(query) = std::env::var("SIDECHAIN_START_QUERY") {
@@ -497,10 +509,11 @@ fn activate(app: &gtk4::Application, summon: Rc<Cell<bool>>) {
         let quick = store::load_ready(now_unix).filter(|r| saved.iter().any(|t| t.id == r.id) && !no_login);
         if let (Some(first), false) = (quick, saved.is_empty()) {
             player.play_ready_first(&saved, &first);
+            store::forget_ready(); // used; the next fetched link replaces it
             *liked.borrow_mut() = saved;
             started.set(true);
         } else if !saved.is_empty() {
-            player.play(&saved, 0, true);
+            player.play(&saved, 0, true, true);
             *liked.borrow_mut() = saved;
             started.set(true);
         }
@@ -519,7 +532,6 @@ fn activate(app: &gtk4::Application, summon: Rc<Cell<bool>>) {
     let tick_fullscreen = hypr::watch();
     let tick_midi = midi_in.clone();
     let idle_since: Cell<Option<Instant>> = Cell::new(None);
-    let fetched_for: RefCell<(usize, String)> = RefCell::new((usize::MAX, String::new()));
     let fast_slot: Rc<RefCell<Option<Rc<dyn Fn()>>>> = Rc::default();
     let tick_fast = fast_slot.clone();
     let (tick_beat, was_visible) = (beat_active.clone(), Cell::new(false));
@@ -540,7 +552,7 @@ fn activate(app: &gtk4::Application, summon: Rc<Cell<bool>>) {
         }
         {
             let (on, secs) = { let s = swap_settings.borrow(); (s.idle_slide, s.idle_secs.max(30.0)) };
-            let away = idle_since.get().is_some_and(|t| now.duration_since(t).as_secs_f64() + 30.0 >= secs);
+            let away = idle_since.get().is_some_and(|t| now.duration_since(t).as_secs_f64() + idle_secs as f64 >= secs);
             if on && away && !vis.borrow().idle {
                 vis.borrow_mut().set_idle(true, now);
             } else if !on && vis.borrow().idle {
@@ -550,11 +562,16 @@ fn activate(app: &gtk4::Application, summon: Rc<Cell<bool>>) {
         while let Ok(msg) = rx.try_recv() {
             match msg {
                 Msg::Liked(t) => {
-                    store::save_liked(&t);
-                    call(&tick_web, "list", &[serde_json::json!("liked"), serde_json::json!(t)]);
-                    *liked.borrow_mut() = t;
-                    if !started.replace(true) {
-                        tick_player.play(&liked.borrow(), 0, true);
+                    // An empty answer never replaces the Liked list you already have.
+                    if !t.is_empty() {
+                        store::save_liked(&t);
+                        call(&tick_web, "list", &[serde_json::json!("liked"), serde_json::json!(t)]);
+                        *liked.borrow_mut() = t;
+                        if !started.replace(true) {
+                            tick_player.play(&liked.borrow(), 0, true, true);
+                        }
+                    } else if liked.borrow().is_empty() {
+                        call(&tick_web, "list", &[serde_json::json!("liked"), serde_json::json!([])]);
                     }
                 }
                 Msg::Playlists(t) => {
@@ -567,7 +584,7 @@ fn activate(app: &gtk4::Application, summon: Rc<Cell<bool>>) {
                 }
                 Msg::PlayNow(t) => {
                     started.set(true);
-                    tick_player.play(&t, 0, false);
+                    tick_player.play(&t, 0, false, false);
                 }
                 Msg::PlayNext(t) => {
                     started.set(true);
@@ -588,8 +605,9 @@ fn activate(app: &gtk4::Application, summon: Rc<Cell<bool>>) {
                         store::save(&set);
                     }
                     *tick_cookies.borrow_mut() = Some(variant.clone());
-                    tick_remote.active.store(false, Ordering::Relaxed);
+                    tick_remote.set_active(false);
                     tick_player.set_login(&variant);
+                    store::forget_ready();
                     started.set(false);
                     library::load_liked(&tick_tx, Some(variant.clone()));
                     library::load_playlists(&tick_tx, Some(variant));
@@ -600,10 +618,6 @@ fn activate(app: &gtk4::Application, summon: Rc<Cell<bool>>) {
                     eprintln!("sidechain: login from {browser}: {e}");
                     call(&tick_web, "loginResult", &[serde_json::json!({ "ok": false, "browser": browser, "why": logic::login_problem(&e) })]);
                 }
-                Msg::Ready(at, id, url, title, artist) => {
-                    tick_player.swap_in(at, &id, &url, &title, &artist);
-                    store::save_ready(&store::ReadyLink { id, title, artist, url });
-                }
                 Msg::Problem(e) => {
                     eprintln!("sidechain: {e}");
                     call(&tick_web, "note", &[serde_json::json!("YouTube didn't answer just now. Your music keeps playing.")]);
@@ -612,18 +626,9 @@ fn activate(app: &gtk4::Application, summon: Rc<Cell<bool>>) {
         }
 
         let remote_mode = swap_settings.borrow().source == "remote";
-        // Fetch the next song's audio link while this one plays, once per song.
-        if !remote_mode && !demo() {
-            if let Some((at, next)) = tick_player.up_next() {
-                if *fetched_for.borrow() != (at, next.id.clone()) {
-                    *fetched_for.borrow_mut() = (at, next.id.clone());
-                    library::fetch_ahead(&tick_tx, tick_cookies.borrow().clone(), at, next);
-                }
-            }
-        }
         let playing_now = tick_player.status.lock().map(|s| !s.paused && !s.idle).unwrap_or(false);
         // Listen to the music (beat light, meters) only while the rack is out and something plays.
-        tick_beat.store(win.is_visible() && playing_now && !remote_mode, Ordering::Relaxed);
+        tick_beat.set(win.is_visible() && playing_now && !remote_mode);
         // The position updates many times a second; follow it only while it can be seen.
         if was_visible.replace(win.is_visible()) != win.is_visible() {
             tick_player.watch_time(win.is_visible());
@@ -633,16 +638,16 @@ fn activate(app: &gtk4::Application, summon: Rc<Cell<bool>>) {
         {
             let (patched, depth, release) = logic::duck_of(&swap_settings.borrow().fx);
             let on = patched && !remote_mode && playing_now && !swap_settings.borrow().bypass;
-            tick_duck.enabled.store(on, Ordering::Relaxed);
+            tick_duck.enabled.set(on);
             let others = on && !remote_mode && tick_duck.others.load(Ordering::Relaxed);
             let g = if on || tick_gain.get() < 1.0 { logic::duck_step(tick_gain.get(), others, depth, release, 0.25) } else { 1.0 };
-            if (g - tick_gain.get()).abs() > 0.004 {
+            if (g - tick_gain.get()).abs() > 0.004 || (g == 1.0 && tick_gain.get() < 1.0) {
                 tick_gain.set(g);
                 tick_player.set_volume(swap_settings.borrow().volume * g);
                 call(&tick_web, "duck", &[serde_json::json!(g)]);
             }
         }
-        tick_remote.watching.store(win.is_visible(), Ordering::Relaxed);
+        tick_remote.set_watching(win.is_visible());
         if win.is_visible() || tick_midi.devices.lock().map(|d| !d.is_empty()).unwrap_or(false) {
             if let Some(start) = tick_fast.borrow().as_ref() {
                 start();
@@ -663,7 +668,9 @@ fn activate(app: &gtk4::Application, summon: Rc<Cell<bool>>) {
         }
         let shown = if remote_mode {
             if player_label.is_empty() { "No player found".to_string() } else if status.title.is_empty() { format!("{player_label} is idle") } else { status.title.clone() }
-        } else if status.title.starts_with("http") || status.title.starts_with("watch?") || status.title.is_empty() {
+        } else if status.idle && started.get() && !status.loading {
+            "Nothing playing. Press PLAY to start again.".to_string()
+        } else if status.title.is_empty() {
             if swap_settings.borrow().source.is_empty() { "Set up your music below".to_string() }
             else if started.get() { "Starting…".to_string() } else { "Loading your music…".to_string() }
         } else {
@@ -675,13 +682,13 @@ fn activate(app: &gtk4::Application, summon: Rc<Cell<bool>>) {
             let state = serde_json::json!({
                 "title": shown,
                 "artist": test_track().map(|t| t.0).unwrap_or(if resolved { status.artist.clone() } else { String::new() }),
-                "paused": status.paused,
+                "paused": status.paused || (status.idle && !status.loading),
                 "pos": status.pos,
                 "dur": status.dur,
                 "bpm": bpm,
                 "phase": (phase * 20.0).round() / 20.0,
                 // Getting the song from YouTube: the deck shows it's working.
-                "loading": !remote_mode && !status.idle && !status.paused && (shown != status.title || status.dur <= 0.0),
+                "loading": !remote_mode && status.loading,
                 "id": status.id,
                 "art": art,
                 "mode": if remote_mode { "remote" } else { "youtube" },

@@ -54,6 +54,7 @@ Not on Arch? You need the same pieces: a C toolchain and pkg-config, Rust, mpv, 
 - No accounts, no telemetry, no servers of ours. Settings, patches and Artist Info notes stay in `~/.local/share/sidechain/` (readable only by you); Claude lookups run from `~/.cache/sidechain/`.
 - The beat light and meters read **only Sidechain's own audio stream**, never the microphone, and only while the rack is open and music plays.
 - Ducking only checks *whether* other apps are playing (through `pactl`), not what they play.
+- To start the first song right away next time, Sidechain keeps the last song link it fetched (`ready.json`, readable only by you). It's a YouTube streaming link tied to your network address that stops working after a few hours; it's deleted once used, and when you change logins or switch to Remote.
 - Artist Info sends the artist and song name to Claude (if you use it), Wikipedia, MusicBrainz and YouTube Music search.
 
 ## For developers
