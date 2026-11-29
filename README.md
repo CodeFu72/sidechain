@@ -14,7 +14,7 @@ Built for [Omarchy](https://omarchy.org) (Arch Linux + Hyprland); it uses Hyprla
 
 - **DECK-1** — now playing, an LED position bar (click to seek), a beat light with BPM, transport.
 - **MX-6** — volume and a six-band EQ. Knobs: drag up/down (Shift = fine), scroll, arrow keys, double-click to reset.
-- **FX-7** — Reverb, Echo, Compressor, Tape / Lo-fi, Stereo Width, Speed (Slowed + Reverb or Nightcore, pitch follows like a record) and Ducking.
+- **FX-7** — Leveler (same loudness for every song and station, with an up/down meter), Reverb, Echo, Compressor, Tape / Lo-fi, Stereo Width, Speed (Slowed + Reverb or Nightcore, pitch follows like a record) and Ducking.
 - **VU-2** — an analog VU needle with a peak light, and an 8-band spectrum.
 - **AI-1 Artist Info** — the band's history, where they are now, top songs (click one to play it right away; your queue carries on after) and sources. Uses [Claude Code](https://claude.com/claude-code) with web search if you have it, otherwise free Wikipedia + MusicBrainz facts. Every answer is saved as a Markdown note and only looked up again when you press ↻.
 - **LIB-3** — your Liked songs, playlists and search, plus **Radio**: thousands of internet radio stations from [Radio Browser](https://www.radio-browser.info), a free community directory. Search by name, genre or city, browse the most played, and star your own.

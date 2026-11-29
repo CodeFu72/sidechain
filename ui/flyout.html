@@ -306,8 +306,8 @@ body.remote .fxu .stamp .sub::after { content:" · YouTube Music only"; }
 
 /* ---- faceplate colors (RACK editor) --------------------------------------------------------- */
 .unit.fc { --face:var(--fc); }
-.unit.fc.light, .unit.fc.light .stamp, .unit.fc.light .kn .lab { color:#1b1c1f !important; }
-.unit.fc.dark, .unit.fc.dark .stamp, .unit.fc.dark .kn .lab { color:#ece8df !important; }
+.unit.fc.light, .unit.fc.light .stamp, .unit.fc.light .kn .lab, .unit.fc.light #lvm .cap { color:#1b1c1f !important; }
+.unit.fc.dark, .unit.fc.dark .stamp, .unit.fc.dark .kn .lab, .unit.fc.dark #lvm .cap { color:#ece8df !important; }
 .unit[hidden] { display:none !important; }
 
 /* ---- RACK editor ------------------------------------------------------------------------------ */
@@ -347,7 +347,15 @@ body.learning [data-mid].target { outline:2px solid #c99bff; box-shadow:0 0 14px
 /* ---- FX-7: the front of the effects ----------------------------------------------------------- */
 .fxu { --face:linear-gradient(180deg,#2b2440,#1d182d); }
 .fxu .stamp { color:#e3dbff; }
-#fxsel { display:grid; grid-template-columns:repeat(7,1fr); gap:3px; }
+#fxsel { display:grid; grid-template-columns:repeat(8,1fr); gap:3px; }
+#lvm { display:flex; flex-direction:column; align-items:center; justify-content:center; gap:4px; min-width:76px; margin-left:6px; }
+#lvm .bar { position:relative; width:72px; height:8px; border-radius:4px; background:#0b0a10; box-shadow:0 0 0 1px #000,inset 0 1px 2px rgba(0,0,0,.9); overflow:hidden; }
+#lvm .bar::after { content:""; position:absolute; left:50%; top:0; bottom:0; width:1px; background:rgba(255,255,255,.4); }
+#lvm .fill { position:absolute; top:1px; bottom:1px; border-radius:3px; transition:left .25s, width .25s, background .25s; }
+#lvm .fill.up { background:linear-gradient(90deg,#2f8f4c,#47c46b); box-shadow:0 0 6px #47c46b; }
+#lvm .fill.down { background:linear-gradient(90deg,#f0a12b,#b86c12); box-shadow:0 0 6px #f0a12b; }
+#lvm .num { font:700 10px/1 "Orbitron",sans-serif; color:var(--led); background:#101113; border-radius:2px; padding:3px 6px; min-width:54px; text-align:center; letter-spacing:.5px; }
+#lvm .cap { font:800 7px/1 "Orbitron",sans-serif; color:#e3dbff; letter-spacing:1px; }
 #fxsel .hw { height:22px; flex-direction:column; gap:2px; display:flex; font:800 6.8px/1 "Orbitron",sans-serif; letter-spacing:.6px; }
 #fxsel .hw .led { width:5px; height:5px; }
 #fxsel .hw.sel { box-shadow:0 0 0 1px #000,0 0 0 2px color-mix(in srgb,var(--led) 70%,transparent),inset 0 1px 0 rgba(255,255,255,.22); color:#fff; }
@@ -966,6 +974,7 @@ $("tosetup").onclick = openSetup;
 
 // ---- effects: units, the patch, and the cables that make the chain ---------------------------------
 const UNITS = [
+  {id:"level", name:"Leveler", short:"LEVEL", what:"Same loudness, every song", knobs:[["target","Level",-24,-10,-16,1,"dB"],["smooth","Smooth",0,100,50,1,"%"]]},
   {id:"reverb", name:"Reverb", short:"REV", what:"Room around the music", knobs:[["size","Size",0,100,50,1,"%"],["mix","Mix",0,100,30,1,"%"]]},
   {id:"echo", name:"Echo", short:"ECHO", what:"Repeats", knobs:[["time","Time",50,800,300,10,"ms"],["feedback","Repeats",0,90,40,1,"%"],["mix","Mix",0,100,35,1,"%"]]},
   {id:"comp", name:"Compressor", short:"COMP", what:"Evens out loud and quiet", knobs:[["squash","Squash",0,100,40,1,"%"],["makeup","Makeup",0,12,3,1,"dB"]]},
@@ -1002,12 +1011,20 @@ function drawFxFront(rebuild = true) {
   [...sel.children].forEach(b => { b.classList.toggle("sel", b.dataset.u === fxSel); b.querySelector(".led").classList.toggle("on", active(b.dataset.u)); });
   const u = UNITS.find(x => x.id === fxSel);
   $("fxname").textContent = `${u.name.toUpperCase()} · ${active(u.id) ? "PATCHED IN" : "BYPASSED"}`;
+  if (!active("level")) lvGain = null;
+  showLeveler();
   if (rebuild) {
     $("fxknobs").textContent = "";
     u.knobs.forEach(([k, label, min, max, def, step, unit, f]) => {
       const kn = makeKnob({label, min, max, def, step, unit, fmt:f, mid:`fx.${u.id}.${k}`, onChange:v => { (fx.params[u.id] ||= {})[k] = v; sendFx(); }});
       kn.set(param(u.id, k)); $("fxknobs").append(kn.el);
     });
+    if (u.id === "level") { // how much it's turning the music up or down right now
+      const m = el("div"); m.id = "lvm"; m.title = "How much the Leveler is turning the music up (green) or down (amber)";
+      const bar = el("div", "bar"); bar.append(el("div", "fill"));
+      m.append(el("span", "cap", "UP / DOWN"), bar, el("span", "num", "—"));
+      $("fxknobs").append(m); showLeveler();
+    }
   }
   const acts = $("fxacts"); acts.textContent = "";
   const btn = (label, fn, lit) => { const b = el("button", "hw" + (lit ? " lit" : ""), label); b.onclick = fn; acts.append(b); };
@@ -1017,6 +1034,15 @@ function drawFxFront(rebuild = true) {
     btn("SLOWED+REVERB", () => { setP("speed", "rate", 85); setP("reverb", "size", 75); setP("reverb", "mix", 40); patchIn("speed"); patchIn("reverb"); drawFxFront(); });
     btn("NIGHTCORE", () => { setP("speed", "rate", 125); patchIn("speed"); drawFxFront(); });
   }
+}
+// The Leveler's meter: centre is 0 dB, each side is 12 dB.
+let lvGain = null;
+function showLeveler() {
+  const m = $("lvm"); if (!m) return;
+  const live = lvGain !== null && active("level"), g = live ? Math.max(-12, Math.min(12, lvGain)) : 0, f = m.querySelector(".fill");
+  const w = Math.abs(g) / 12 * 50;
+  f.className = "fill " + (g >= 0 ? "up" : "down"); f.style.width = w + "%"; f.style.left = (g >= 0 ? 50 : 50 - w) + "%";
+  m.querySelector(".num").textContent = live ? (g > 0.05 ? "+" : g < -0.05 ? "−" : "") + Math.abs(g).toFixed(1) + " dB" : "—";
 }
 const setP = (u, k, v) => { (fx.params[u] ||= {})[k] = v; };
 function patchIn(u) { if (!active(u)) togglePatch(u); else sendFx(); }
@@ -1411,6 +1437,7 @@ window.sidechain = {
   blur() { if (document.activeElement) document.activeElement.blur(); },
   midi(list) { onMidi(list); },
   mididevs(d) { midiDevs = d; if ($("racked").classList.contains("open")) drawMidi(); },
+  leveler(db) { lvGain = lvGain === null ? db : lvGain * .6 + db * .4; showLeveler(); },
   duck(g) { $("fxsub").innerHTML = ""; if (g < .99) { const db = Math.round(20*Math.log10(Math.max(g, .01))); $("fxsub").append("Ducking ", Object.assign(el("span", "", `${db} dB`), {id:"ducklvl"})); } else $("fxsub").textContent = "Patch on the back"; },
   setup(d, show) {
     setupData = d;

@@ -1,6 +1,7 @@
 # Changelog
 
 ## 0.1.0-alpha.1 — first public release (2026-11-28)
+- **Leveler:** a new FX-7 unit that keeps every song and radio station at about the same loudness, so you stop reaching for the volume. LEVEL sets the target, SMOOTH how gently it moves, and a meter shows how much it's turning the music up or down right now. It never boosts more than 18 dB, so quiet intros and silence aren't pumped up. Patch it in like any other effect; BYPASS turns it off too.
 - **Scrolling past knobs:** a trackpad or wheel scroll of the rack no longer turns knobs it passes over. Move onto a knob (or click it), then scroll to adjust it.
 - **Internet Radio:** a new source that needs no account, and a RADIO tab for everyone. Stations come from Radio Browser, a free community directory; mpv plays them directly, so EQ, effects, meters, ducking and BYPASS all work. The deck shows the station, the song it says is on and a LIVE light; Artist Info follows that song.
 - A second read-only review (Gemini 4 Neon High) of the newest features found 13 issues; all 13 are fixed. The biggest change: Sidechain now owns the queue and mpv only holds the song that's playing, so pressing Next as a fetched link arrives can no longer cut off a song. Also: songs that won't load stop after five in a row instead of looping; the deck says when nothing's playing; Previous restarts the song or goes back; the saved link is checked and deleted when used; Reset while bypassed can't blip the old sound; background helpers sleep completely while unused.

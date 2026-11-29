@@ -243,6 +243,15 @@ pub fn fx_part(unit: &str, params: &serde_json::Value) -> Option<String> {
             }
             (!parts.is_empty()).then(|| parts.join(","))
         }
+        "level" => {
+            // Leveler: dynamic normalising toward a target loudness (RMS), never past 0.95 peak and
+            // never more than +18 dB, so quiet intros and silence don't get pumped up. Smooth sets
+            // how many 150 ms frames it averages over (odd, 9 to 41: about 0.7 to 3 s each side).
+            let target = k("target", -16.0, -24.0, -10.0);
+            let smooth = k("smooth", 50.0, 0.0, 100.0) / 100.0;
+            let g = 9 + 2 * (smooth * 16.0).round() as i64;
+            Some(format!("dynaudnorm=f=150:g={g}:p=0.95:m=8:r={:.4}", 10f64.powf(target / 20.0)))
+        }
         "width" => {
             let w = k("width", 140.0, 0.0, 200.0) / 100.0;
             ((w - 1.0).abs() > 0.01).then(|| format!("extrastereo=m={w:.2}"))
@@ -252,7 +261,14 @@ pub fn fx_part(unit: &str, params: &serde_json::Value) -> Option<String> {
 }
 
 /// Effect units that sit in the signal chain (Ducking works on the volume instead).
-pub const CHAIN_UNITS: [&str; 6] = ["reverb", "echo", "comp", "tape", "width", "speed"];
+pub const CHAIN_UNITS: [&str; 7] = ["level", "reverb", "echo", "comp", "tape", "width", "speed"];
+
+/// Level meters mpv runs just before and after the Leveler, read back as `af-metadata/<label>`.
+pub const LEVEL_IN: &str = "lvin";
+pub const LEVEL_OUT: &str = "lvout";
+fn level_meter(label: &str) -> String {
+    format!("@{label}:lavfi=[astats=metadata=1:reset=8:measure_perchannel=none:measure_overall=RMS_level]")
+}
 
 fn cables(fx: &serde_json::Value) -> Vec<(String, String)> {
     fx["cables"].as_array().cloned().unwrap_or_default().iter()
@@ -280,18 +296,55 @@ pub fn chain_of(fx: &serde_json::Value) -> Vec<String> {
 
 /// The whole mpv audio filter: EQ, then the patched effects in cable order, then a limiter so
 /// boosts never clip. Empty when there's nothing to do. Speed isn't a filter (see `speed_of`).
+/// With the Leveler patched in, the chain is split around it so meters can read its input and
+/// output: `lavfi=[before],@lvin:meter,lavfi=[leveler],@lvout:meter,lavfi=[after,limiter]`.
 pub fn audio_filter(eq: &[f64; 6], fx: &serde_json::Value) -> String {
-    let mut parts: Vec<String> = eq_part(eq).into_iter().collect();
+    let mut before: Vec<String> = eq_part(eq).into_iter().collect();
+    let mut after: Vec<String> = Vec::new();
+    let mut leveler: Option<String> = None;
     for unit in chain_of(fx) {
-        if let Some(part) = fx_part(&unit, &fx["params"]) {
-            parts.push(part);
+        let Some(part) = fx_part(&unit, &fx["params"]) else { continue };
+        if unit == "level" {
+            leveler = Some(part);
+        } else if leveler.is_some() {
+            after.push(part);
+        } else {
+            before.push(part);
         }
     }
-    if parts.is_empty() {
-        return String::new();
+    let limiter = "alimiter=level=0:limit=0.97".to_string();
+    let Some(leveler) = leveler else {
+        if before.is_empty() {
+            return String::new();
+        }
+        before.push(limiter);
+        return format!("lavfi=[{}]", before.join(","));
+    };
+    after.push(limiter);
+    let mut entries = Vec::new();
+    if !before.is_empty() {
+        entries.push(format!("lavfi=[{}]", before.join(",")));
     }
-    parts.push("alimiter=level=0:limit=0.97".to_string());
-    format!("lavfi=[{}]", parts.join(","))
+    entries.push(level_meter(LEVEL_IN));
+    entries.push(format!("lavfi=[{leveler}]"));
+    entries.push(level_meter(LEVEL_OUT));
+    entries.push(format!("lavfi=[{}]", after.join(",")));
+    entries.join(",")
+}
+
+/// Whether the Leveler is in the chain (and so its meters are running).
+pub fn leveler_on(fx: &serde_json::Value) -> bool {
+    chain_of(fx).iter().any(|u| u == "level")
+}
+
+/// How much the Leveler is turning the music up (+) or down (-), in dB, from the two meters'
+/// RMS readings. None while either is silent or unknown.
+pub fn leveler_gain(input: &serde_json::Value, output: &serde_json::Value) -> Option<f64> {
+    let read = |m: &serde_json::Value| {
+        let v = &m["lavfi.astats.Overall.RMS_level"];
+        v.as_f64().or_else(|| v.as_str()?.trim().parse::<f64>().ok()).filter(|d| d.is_finite() && *d > -70.0)
+    };
+    Some((read(output)? - read(input)?).clamp(-24.0, 24.0))
 }
 
 /// Playback speed when the Speed unit is patched in (pitch follows, like a record), else 1.
@@ -590,6 +643,36 @@ mod tests {
         assert_eq!(approach(0.98, 1.0, 0.05), 1.0);
         assert_eq!(approach(0.02, 0.0, 0.05), 0.0);
         assert_eq!(approach(0.5, 1.0, 0.1), 0.6);
+    }
+
+    #[test]
+    fn leveler_is_metered_and_splits_the_chain() {
+        let fx = serde_json::json!({
+            "cables": [["deck.out", "comp.in"], ["comp.out", "level.in"], ["level.out", "width.in"], ["width.out", "mix.in"]],
+            "params": {"level": {"target": -16, "smooth": 50}, "width": {"width": 150}},
+        });
+        assert!(leveler_on(&fx));
+        let f = audio_filter(&[0.0; 6], &fx);
+        let (comp, lvin, lv, lvout, width) = (f.find("acompressor").unwrap(), f.find("@lvin:").unwrap(), f.find("dynaudnorm=f=150:g=25:").unwrap(), f.find("@lvout:").unwrap(), f.find("extrastereo").unwrap());
+        assert!(comp < lvin && lvin < lv && lv < lvout && lvout < width, "{f}");
+        assert!(f.contains("r=0.1585"), "{f}");
+        assert!(f.ends_with("alimiter=level=0:limit=0.97]"), "{f}");
+        // Leveler alone, nothing before it: no empty lavfi=[] entry.
+        let alone = serde_json::json!({"cables": [["deck.out", "level.in"], ["level.out", "mix.in"]], "params": {"level": {"smooth": 0}}});
+        let f = audio_filter(&[0.0; 6], &alone);
+        assert!(f.starts_with("@lvin:") && f.contains("g=9:") && !f.contains("lavfi=[]"), "{f}");
+        let s = serde_json::json!({"level": {"smooth": 100, "target": -99}});
+        let p = fx_part("level", &s).unwrap();
+        assert!(p.contains("g=41:") && p.contains("r=0.0631"), "{p}");
+    }
+
+    #[test]
+    fn leveler_gain_reads_both_meters() {
+        let m = |v: serde_json::Value| serde_json::json!({ "lavfi.astats.Overall.RMS_level": v });
+        assert_eq!(leveler_gain(&m("-30.0".into()), &m("-16.0".into())), Some(14.0));
+        assert_eq!(leveler_gain(&m((-10.0).into()), &m((-16.0).into())), Some(-6.0));
+        assert_eq!(leveler_gain(&m("-inf".into()), &m("-16".into())), None);
+        assert_eq!(leveler_gain(&serde_json::Value::Null, &m("-16".into())), None);
     }
 
     #[test]

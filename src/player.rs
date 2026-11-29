@@ -32,11 +32,14 @@ pub struct Status {
     pub loading: bool,
     /// The radio station playing, if it's radio.
     pub station: String,
+    /// The Leveler's meters (mpv af-metadata), read only while the rack shows them.
+    pub level_in: Value,
+    pub level_out: Value,
 }
 
 impl Default for Status {
     fn default() -> Self {
-        Status { title: String::new(), artist: String::new(), pos: 0.0, dur: 0.0, id: String::new(), paused: false, idle: true, loading: false, station: String::new() }
+        Status { title: String::new(), artist: String::new(), pos: 0.0, dur: 0.0, id: String::new(), paused: false, idle: true, loading: false, station: String::new(), level_in: Value::Null, level_out: Value::Null }
     }
 }
 
@@ -70,6 +73,8 @@ struct Shared {
     current_entry: AtomicU64,
     pending_load: AtomicU64,
     next_request: AtomicU64,
+    /// Requests for the Leveler's two meters, so their replies can be told apart.
+    level_reqs: Mutex<(u64, u64)>,
 }
 
 pub struct Player {
@@ -249,6 +254,7 @@ impl Player {
             current_entry: AtomicU64::new(0),
             pending_load: AtomicU64::new(0),
             next_request: AtomicU64::new(0),
+            level_reqs: Mutex::new((0, 0)),
         });
         let events = shared.clone();
         std::thread::spawn(move || {
@@ -280,6 +286,7 @@ impl Player {
             current_entry: AtomicU64::new(0),
             pending_load: AtomicU64::new(0),
             next_request: AtomicU64::new(0),
+            level_reqs: Mutex::new((0, 0)),
         });
         Player { child: Mutex::new(None), shared, status, socket: String::new(), client_name: String::from("sidechain-offline") }
     }
@@ -291,6 +298,15 @@ impl Player {
     /// Follow the playback position only while someone can see it (it updates many times a second).
     pub fn watch_time(&self, on: bool) {
         self.send(if on { json!(["observe_property", 5, "time-pos"]) } else { json!(["unobserve_property", 5]) });
+    }
+
+    /// Ask mpv for the Leveler's input and output meters; the replies land in `status`.
+    pub fn read_leveler(&self) {
+        let a = self.shared.send(json!(["get_property", format!("af-metadata/{}", crate::logic::LEVEL_IN)]));
+        let b = self.shared.send(json!(["get_property", format!("af-metadata/{}", crate::logic::LEVEL_OUT)]));
+        if let Ok(mut r) = self.shared.level_reqs.lock() {
+            *r = (a, b);
+        }
     }
 
     /// Play `tracks` from `start` (wrapping around so the whole list plays), shuffled if asked.
@@ -471,6 +487,14 @@ fn shuffle_in_place<T>(items: &mut [T]) {
 fn handle(shared: &Arc<Shared>, v: &Value) {
     // The reply to our last loadfile names mpv's entry for it.
     if let Some(req) = v["request_id"].as_u64() {
+        let (lv_in, lv_out) = shared.level_reqs.lock().map(|r| *r).unwrap_or((0, 0));
+        if req != 0 && (req == lv_in || req == lv_out) {
+            if let Ok(mut s) = shared.status.lock() {
+                let data = v["data"].clone(); // Null (with an error) when the meter isn't running
+                if req == lv_in { s.level_in = data } else { s.level_out = data }
+            }
+            return;
+        }
         if req != 0 && req == shared.pending_load.load(Ordering::Relaxed) {
             if let Some(entry) = v["data"]["playlist_entry_id"].as_u64() {
                 shared.current_entry.store(entry, Ordering::Relaxed);

@@ -688,6 +688,15 @@ fn activate(app: &gtk4::Application, summon: Rc<Cell<bool>>) {
                 call(&tick_web, "duck", &[serde_json::json!(g)]);
             }
         }
+        // Leveler meter: while the rack is out, read mpv's meters around the Leveler and show
+        // how much it's turning the music up or down (the reply lands by the next tick).
+        if win.is_visible() && playing_now && !remote_mode && !swap_settings.borrow().bypass && logic::leveler_on(&swap_settings.borrow().fx) {
+            let (lv_in, lv_out) = tick_player.status.lock().map(|s| (s.level_in.clone(), s.level_out.clone())).unwrap_or_default();
+            if let Some(db) = logic::leveler_gain(&lv_in, &lv_out) {
+                call(&tick_web, "leveler", &[serde_json::json!(db)]);
+            }
+            tick_player.read_leveler();
+        }
         tick_remote.set_watching(win.is_visible());
         if win.is_visible() || tick_midi.devices.lock().map(|d| !d.is_empty()).unwrap_or(false) {
             if let Some(start) = tick_fast.borrow().as_ref() {
