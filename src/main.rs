@@ -260,7 +260,7 @@ fn activate(app: &gtk4::Application, summon: Rc<Cell<bool>>) {
             match m["cmd"].as_str().unwrap_or("") {
                 "ready" => {
                     let set = st.borrow();
-                    call(&w, "settings", &[serde_json::json!({ "volume": set.volume, "eq": set.eq, "fx": set.fx, "rack": set.rack, "patches": set.patches, "midi": set.midi })]);
+                    call(&w, "settings", &[serde_json::json!({ "volume": set.volume, "eq": set.eq, "fx": set.fx, "rack": set.rack, "patches": set.patches, "midi": set.midi, "idle_slide": set.idle_slide, "idle_secs": set.idle_secs })]);
                     call(&w, "setup", &[setup_info(&set, &r), serde_json::json!(needs_setup)]);
                     call(&w, "list", &[serde_json::json!("liked"), serde_json::json!(*l.borrow())]);
                     if !pl.borrow().is_empty() {
@@ -315,6 +315,12 @@ fn activate(app: &gtk4::Application, summon: Rc<Cell<bool>>) {
                     store::save(&set);
                 }
                 "meters" => mtr.set(m["on"].as_bool().unwrap_or(false)),
+                "idle" => {
+                    let mut set = st.borrow_mut();
+                    set.idle_slide = m["on"].as_bool().unwrap_or(false);
+                    set.idle_secs = m["secs"].as_f64().unwrap_or(120.0).clamp(30.0, 3600.0);
+                    store::save(&set);
+                }
                 "setup_done" => {
                     // First-run setup held the rack open; now it behaves normally again.
                     if std::env::var("SIDECHAIN_HOLD_FLYOUT").is_err() {
@@ -490,6 +496,7 @@ fn activate(app: &gtk4::Application, summon: Rc<Cell<bool>>) {
     let (tick_duck, tick_gain) = (ducker.clone(), gain.clone());
     let tick_fullscreen = hypr::watch();
     let tick_midi = midi_in.clone();
+    let idle_since: Cell<Option<Instant>> = Cell::new(None);
     let fast_slot: Rc<RefCell<Option<Rc<dyn Fn()>>>> = Rc::default();
     let tick_fast = fast_slot.clone();
     let (tick_beat, was_visible) = (beat_active.clone(), Cell::new(false));
@@ -498,8 +505,24 @@ fn activate(app: &gtk4::Application, summon: Rc<Cell<bool>>) {
         if summon.take() {
             vis.borrow_mut().greet(now, SUMMON_FOR);
         }
+        // Wayland says "idle" after 30 s; Sidechain waits the rest of the chosen delay, and only
+        // slides out on its own if that's switched on.
         while let Ok(idle) = idle_rx.try_recv() {
-            vis.borrow_mut().set_idle(idle, now);
+            if idle {
+                idle_since.set(Some(now));
+            } else {
+                idle_since.set(None);
+                vis.borrow_mut().set_idle(false, now);
+            }
+        }
+        {
+            let (on, secs) = { let s = swap_settings.borrow(); (s.idle_slide, s.idle_secs.max(30.0)) };
+            let away = idle_since.get().is_some_and(|t| now.duration_since(t).as_secs_f64() + 30.0 >= secs);
+            if on && away && !vis.borrow().idle {
+                vis.borrow_mut().set_idle(true, now);
+            } else if !on && vis.borrow().idle {
+                vis.borrow_mut().set_idle(false, now);
+            }
         }
         while let Ok(msg) = rx.try_recv() {
             match msg {

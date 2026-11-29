@@ -1,6 +1,6 @@
 # Sidechain
 
-**Your music in a studio rack.** Sidechain slides out from the right edge of your screen when you step away (or when you click its ♪ button): a hardware-style rack with real knobs, an EQ, an effects chain you patch together with cables on the back, VU meters, and an Artist Info unit that tells you the band's story while the song plays.
+**Your music in a studio rack.** Sidechain slides out from the right edge of your screen when you click its ♪ button (or, if you switch it on under RACK → Behavior, whenever you step away): a hardware-style rack with real knobs, an EQ, an effects chain you patch together with cables on the back, VU meters, and an Artist Info unit that tells you the band's story while the song plays.
 
 Built for [Omarchy](https://omarchy.org) (Arch Linux + Hyprland); it uses Hyprland's `hyprctl` and won't fully work on other desktops. Alpha: it works every day on one ThinkPad; other setups haven't been tried yet.
 

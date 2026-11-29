@@ -1,6 +1,9 @@
 # Changelog
 
-## 0.1.0-alpha.1 — first public release (unreleased)
+## 0.1.0-alpha.1 — first public release (2026-11-28)
+
+- The rack opens only from the ♪ button by default. Sliding out when you step away is a switch under RACK → Behavior (30 s, 2, 5 or 15 minutes).
+
 
 Sidechain grew out of a private player called Bop (an anime character that played YouTube Music while you were away). It's now a studio rack:
 

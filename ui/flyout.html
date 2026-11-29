@@ -440,10 +440,12 @@ body.remote #l-remote { display:block !important; }
     <div class="stamp"><span class="model">RACK · BUILD YOUR OWN</span><span class="acts"><button class="hw" id="rclose" title="Close" aria-label="Close rack editor"><svg viewBox="0 0 24 24"><path d="M6.4 5 12 10.6 17.6 5 19 6.4 13.4 12l5.6 5.6-1.4 1.4-5.6-5.6L6.4 19 5 17.6 10.6 12 5 6.4z"/></svg></button></span></div>
     <div class="step"><b>1</b>UNITS · ORDER, SHOW, FACEPLATE</div>
     <div class="lcd" id="runits"></div>
-    <div class="step"><b>2</b>PATCHES · WHOLE SETUPS</div>
+    <div class="step"><b>2</b>BEHAVIOR</div>
+    <div class="lcd panel" id="rbehave"></div>
+    <div class="step"><b>3</b>PATCHES · WHOLE SETUPS</div>
     <div class="lcd" id="rpatches"></div>
     <div style="display:flex;gap:6px"><input id="pname" class="lcd" placeholder="Name this setup…" maxlength="40" aria-label="Patch name"><button class="hw" id="psave" style="height:30px;padding:0 12px;font:800 8px/1 Orbitron,sans-serif;letter-spacing:1.4px">SAVE</button></div>
-    <div class="step"><b>3</b>MIDI · YOUR CONTROLLER</div>
+    <div class="step"><b>4</b>MIDI · YOUR CONTROLLER</div>
     <div class="lcd panel" id="rmidi"></div>
   </section>
   <section id="setup" aria-label="Setup">
@@ -1068,7 +1070,21 @@ function drawRackEditor() {
     right.append(show, sw);
     row.append(mv, nm, right); box.append(row);
   });
-  drawPatches(); drawMidi();
+  drawPatches(); drawMidi(); drawBehavior();
+}
+// Whether the rack slides out on its own when you step away, and after how long.
+let idleSlide = false, idleSecs = 120;
+function drawBehavior() {
+  const box = $("rbehave"); box.textContent = "";
+  const row = el("div", "choices");
+  const sw = el("button", "hw" + (idleSlide ? " lit" : "")); sw.append(el("span", "led" + (idleSlide ? " on" : "")), el("span", "", idleSlide ? " SLIDES OUT WHEN I STEP AWAY" : " OPENS ONLY FROM THE MUSIC BUTTON"));
+  sw.style.gap = "6px"; sw.style.display = "flex";
+  sw.onclick = () => { idleSlide = !idleSlide; send({cmd:"idle", on:idleSlide, secs:idleSecs}); drawBehavior(); };
+  row.append(sw);
+  if (idleSlide) [[30, "30 s"], [120, "2 min"], [300, "5 min"], [900, "15 min"]].forEach(([v, label]) => {
+    const b = el("button", "hw" + (idleSecs === v ? " lit" : ""), label); b.onclick = () => { idleSecs = v; send({cmd:"idle", on:idleSlide, secs:idleSecs}); drawBehavior(); }; row.append(b);
+  });
+  box.append(row);
 }
 $("rackbtn").onclick = () => { if (setupLocked()) return; if (rear) turn(false); closeOverlays(); drawRackEditor(); $("racked").classList.add("open"); };
 $("rclose").onclick = () => $("racked").classList.remove("open");
@@ -1220,6 +1236,7 @@ window.sidechain = {
     if (s.rack && Array.isArray(s.rack.order)) rack = { order:s.rack.order.map(String), hidden:(s.rack.hidden || []).map(String), colors:s.rack.colors || {} };
     if (s.patches && typeof s.patches === "object") patches = s.patches;
     if (s.midi && typeof s.midi === "object") midiMap = s.midi;
+    idleSlide = !!s.idle_slide; idleSecs = Number(s.idle_secs) || 120;
     applyRack();
   },
   meter(m) { showMeter(m); },

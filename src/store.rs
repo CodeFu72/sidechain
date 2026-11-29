@@ -28,11 +28,15 @@ pub struct Settings {
     pub patches: serde_json::Value,
     /// MIDI controller mappings: "cc:1:7" or "note:10:36" to a knob or button on the rack.
     pub midi: serde_json::Value,
+    /// Slide out on its own when you step away (off: only the music button opens it).
+    pub idle_slide: bool,
+    /// How long "stepped away" is, in seconds (30 or more).
+    pub idle_secs: f64,
 }
 
 impl Default for Settings {
     fn default() -> Self {
-        Settings { volume: 70.0, eq: [0.0; 6], cookie_source: String::new(), panel_share: 0.32, artists_dir: String::new(), source: String::new(), remote_player: String::new(), info_source: "auto".into(), fx: serde_json::Value::Null, rack: serde_json::Value::Null, patches: serde_json::Value::Null, midi: serde_json::Value::Null }
+        Settings { volume: 70.0, eq: [0.0; 6], cookie_source: String::new(), panel_share: 0.32, artists_dir: String::new(), source: String::new(), remote_player: String::new(), info_source: "auto".into(), fx: serde_json::Value::Null, rack: serde_json::Value::Null, patches: serde_json::Value::Null, midi: serde_json::Value::Null, idle_slide: false, idle_secs: 120.0 }
     }
 }
 
