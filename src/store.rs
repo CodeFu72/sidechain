@@ -13,7 +13,7 @@ pub struct Settings {
     pub panel_share: f64,
     /// Folder for Artist Info notes; empty means the data folder's `artists/`.
     pub artists_dir: String,
-    /// "youtube", "remote", or "" until first-run setup is done.
+    /// "youtube", "radio", "remote", or "" until first-run setup is done.
     pub source: String,
     /// Remote mode's player (MPRIS name without the prefix); empty means whatever's playing.
     pub remote_player: String,
@@ -34,11 +34,15 @@ pub struct Settings {
     pub idle_secs: f64,
     /// BYPASS: play the track as mixed (EQ, effects, speed and ducking off; their settings kept).
     pub bypass: bool,
+    /// Starred radio stations, as the page keeps them.
+    pub radio_favorites: serde_json::Value,
+    /// The station playing last, to start again in radio mode.
+    pub last_station: Option<crate::logic::Station>,
 }
 
 impl Default for Settings {
     fn default() -> Self {
-        Settings { volume: 70.0, eq: [0.0; 6], cookie_source: String::new(), panel_share: 0.32, artists_dir: String::new(), source: String::new(), remote_player: String::new(), info_source: "auto".into(), fx: serde_json::Value::Null, rack: serde_json::Value::Null, patches: serde_json::Value::Null, midi: serde_json::Value::Null, idle_slide: false, idle_secs: 120.0, bypass: false }
+        Settings { volume: 70.0, eq: [0.0; 6], cookie_source: String::new(), panel_share: 0.32, artists_dir: String::new(), source: String::new(), remote_player: String::new(), info_source: "auto".into(), fx: serde_json::Value::Null, rack: serde_json::Value::Null, patches: serde_json::Value::Null, midi: serde_json::Value::Null, idle_slide: false, idle_secs: 120.0, bypass: false, radio_favorites: serde_json::Value::Null, last_station: None }
     }
 }
 
@@ -166,7 +170,7 @@ mod tests {
 
     #[test]
     fn a_saved_liked_list_reads_back_and_junk_is_empty() {
-        let t = vec![Track { id: "abc".into(), title: "Tank!".into() }];
+        let t = vec![Track { id: "abc".into(), title: "Tank!".into(), stream: None }];
         assert_eq!(parse_liked(&serde_json::to_string(&t).unwrap()), t);
         assert!(parse_liked("not json").is_empty());
         assert!(parse_liked("").is_empty());

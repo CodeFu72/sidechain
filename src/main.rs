@@ -13,6 +13,7 @@ mod library;
 mod logic;
 mod midi;
 mod player;
+mod radio;
 mod remote;
 mod store;
 mod theme;
@@ -129,7 +130,7 @@ fn demo() -> bool {
 fn demo_tracks() -> Vec<Track> {
     ["Neon Harbor", "Patch Bay Blues", "Low Pass at Midnight", "Sidechain Summer", "Tape Hiss Lullaby", "Four on the Floor",
      "Analog Heart", "Signal Flow", "The Long Release", "Wobble Street", "Gain Staging", "Last Light on the Fader"]
-        .iter().enumerate().map(|(i, t)| Track { id: format!("demo{i}"), title: t.to_string() }).collect()
+        .iter().enumerate().map(|(i, t)| Track { id: format!("demo{i}"), title: t.to_string(), stream: None }).collect()
 }
 
 fn demo_info() -> serde_json::Value {
@@ -272,7 +273,7 @@ fn activate(app: &gtk4::Application, summon: Rc<Cell<bool>>) {
             match m["cmd"].as_str().unwrap_or("") {
                 "ready" => {
                     let set = st.borrow();
-                    call(&w, "settings", &[serde_json::json!({ "volume": set.volume, "eq": set.eq, "fx": set.fx, "rack": set.rack, "patches": set.patches, "midi": set.midi, "idle_slide": set.idle_slide, "idle_secs": set.idle_secs, "bypass": set.bypass })]);
+                    call(&w, "settings", &[serde_json::json!({ "volume": set.volume, "eq": set.eq, "fx": set.fx, "rack": set.rack, "patches": set.patches, "midi": set.midi, "idle_slide": set.idle_slide, "idle_secs": set.idle_secs, "bypass": set.bypass, "radio_favorites": set.radio_favorites, "source": set.source })]);
                     call(&w, "setup", &[setup_info(&set, &r), serde_json::json!(needs_setup)]);
                     call(&w, "list", &[serde_json::json!("liked"), serde_json::json!(*l.borrow())]);
                     if !pl.borrow().is_empty() {
@@ -390,6 +391,37 @@ fn activate(app: &gtk4::Application, summon: Rc<Cell<bool>>) {
                     p.pause();
                     call(&w, "mode", &[serde_json::json!("remote")]);
                 }
+                // ---- internet radio ----
+                "radio_top" => radio::top(&t),
+                "radio_search" => radio::search(&t, m["q"].as_str().unwrap_or("").to_string()),
+                "radio_play" if !remote_mode => {
+                    // Only a station shaped like Radio Browser's, with a web stream, is played.
+                    let station = serde_json::from_value::<logic::Station>(m["station"].clone()).ok()
+                        .and_then(|s| logic::parse_stations(&serde_json::json!([{ "stationuuid": s.uuid, "name": s.name, "url_resolved": s.url, "tags": s.tags, "countrycode": s.country, "codec": s.codec, "bitrate": s.bitrate }]).to_string()).into_iter().next());
+                    if let Some(station) = station {
+                        begun.set(true);
+                        p.play_station(&station);
+                        radio::count_play(station.uuid.clone());
+                        let mut set = st.borrow_mut();
+                        set.last_station = Some(station);
+                        store::save(&set);
+                    }
+                }
+                "radio_favs" => {
+                    let mut set = st.borrow_mut();
+                    set.radio_favorites = m["v"].clone();
+                    store::save(&set);
+                }
+                "use_radio" => {
+                    {
+                        let mut set = st.borrow_mut();
+                        set.source = "radio".into();
+                        store::save(&set);
+                    }
+                    r.set_active(false);
+                    store::forget_ready();
+                    call(&w, "mode", &[serde_json::json!("radio")]);
+                }
                 "info_source" => {
                     let v = m["v"].as_str().unwrap_or("auto");
                     if ["auto", "claude", "wikipedia"].contains(&v) {
@@ -502,6 +534,13 @@ fn activate(app: &gtk4::Application, summon: Rc<Cell<bool>>) {
         *liked.borrow_mut() = demo_tracks();
     } else if let Ok(query) = std::env::var("SIDECHAIN_START_QUERY") {
         library::play_query(&tx, query);
+    } else if settings.borrow().source == "radio" {
+        // Radio mode: pick up the station from last time.
+        let last = settings.borrow().last_station.clone();
+        if let Some(station) = last {
+            player.play_station(&station);
+            started.set(true);
+        }
     } else if settings.borrow().source == "youtube" {
         let saved = store::load_liked();
         let now_unix = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs());
@@ -618,9 +657,11 @@ fn activate(app: &gtk4::Application, summon: Rc<Cell<bool>>) {
                     eprintln!("sidechain: login from {browser}: {e}");
                     call(&tick_web, "loginResult", &[serde_json::json!({ "ok": false, "browser": browser, "why": logic::login_problem(&e) })]);
                 }
+                Msg::Stations(list) => call(&tick_web, "stations", &[serde_json::json!(list)]),
                 Msg::Problem(e) => {
                     eprintln!("sidechain: {e}");
-                    call(&tick_web, "note", &[serde_json::json!("YouTube didn't answer just now. Your music keeps playing.")]);
+                    let note = if e.starts_with("Radio Browser") { "Radio Browser didn't answer just now. Try again in a moment." } else { "YouTube didn't answer just now. Your music keeps playing." };
+                    call(&tick_web, "note", &[serde_json::json!(note)]);
                 }
             }
         }
@@ -691,7 +732,8 @@ fn activate(app: &gtk4::Application, summon: Rc<Cell<bool>>) {
                 "loading": !remote_mode && status.loading,
                 "id": status.id,
                 "art": art,
-                "mode": if remote_mode { "remote" } else { "youtube" },
+                "mode": if remote_mode { "remote" } else if swap_settings.borrow().source == "radio" { "radio" } else { "youtube" },
+                "station": status.station,
                 "player": player_label,
             });
             if *last_now.borrow() != state.to_string() {

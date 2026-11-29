@@ -30,11 +30,13 @@ pub struct Status {
     pub idle: bool,
     /// Between asking for a song and hearing it.
     pub loading: bool,
+    /// The radio station playing, if it's radio.
+    pub station: String,
 }
 
 impl Default for Status {
     fn default() -> Self {
-        Status { title: String::new(), artist: String::new(), pos: 0.0, dur: 0.0, id: String::new(), paused: false, idle: true, loading: false }
+        Status { title: String::new(), artist: String::new(), pos: 0.0, dur: 0.0, id: String::new(), paused: false, idle: true, loading: false, station: String::new() }
     }
 }
 
@@ -108,13 +110,17 @@ impl Shared {
             s.dur = 0.0;
             s.idle = false;
             s.loading = true;
+            s.station = if track.stream.is_some() { track.title.clone() } else { String::new() };
         }
-        let request = match &ready {
+        let request = match (&track.stream, &ready) {
+            (Some(stream), _) => self.send(json!(["loadfile", stream, "replace"])),
+            (None, ready) => match ready {
             Some(r) => self.send(json!({ "name": "loadfile", "url": r.url, "flags": "replace", "options": { "force-media-title": r.title } })),
             // SIDECHAIN_TEST_FILE plays a local file in place of a YouTube page (testing without a login).
             None => match std::env::var("SIDECHAIN_TEST_FILE") {
                 Ok(file) => self.send(json!({ "name": "loadfile", "url": file, "flags": "replace", "options": { "force-media-title": track.title } })),
                 Err(_) => self.send(json!(["loadfile", watch_url(&track.id), "replace"])),
+            },
             },
         };
         self.pending_load.store(request, Ordering::Relaxed);
@@ -305,7 +311,7 @@ impl Player {
     pub fn play_ready_first(&self, tracks: &[Track], first: &crate::store::ReadyLink) {
         let mut rest: Vec<Track> = tracks.iter().filter(|t| t.id != first.id).cloned().collect();
         shuffle_in_place(&mut rest);
-        rest.insert(0, Track { id: first.id.clone(), title: first.title.clone() });
+        rest.insert(0, Track { id: first.id.clone(), title: first.title.clone(), stream: None });
         if let Ok(mut r) = self.shared.ready.lock() {
             r.insert(first.id.clone(), Ready { url: first.url.clone(), title: first.title.clone(), artist: first.artist.clone() });
         }
@@ -326,6 +332,11 @@ impl Player {
             }
         }
         self.shared.load(0);
+    }
+
+    /// Play a radio station (a live stream, so nothing to fetch ahead).
+    pub fn play_station(&self, station: &crate::logic::Station) {
+        self.replace_queue(vec![Track { id: station.uuid.clone(), title: station.name.clone(), stream: Some(station.url.clone()) }], false);
     }
 
     /// Play one track right away; the rest of the queue carries on after it.
@@ -365,13 +376,24 @@ impl Player {
         }
     }
 
+    /// Whether a radio station is what's loaded (live: no next, previous or seeking).
+    fn on_air(&self) -> bool {
+        self.shared.queue.lock().ok().is_some_and(|q| q.index.and_then(|i| q.tracks.get(i)).is_some_and(|t| t.stream.is_some()))
+    }
+
     pub fn next(&self) {
+        if self.on_air() {
+            return;
+        }
         self.shared.errors.store(0, Ordering::Relaxed);
         self.shared.advance();
     }
 
     /// Back to the start of the song, or to the one before if it only just started.
     pub fn previous(&self) {
+        if self.on_air() {
+            return;
+        }
         let (pos, index) = (self.status.lock().map(|s| s.pos).unwrap_or(0.0), self.shared.queue.lock().ok().and_then(|q| q.index));
         match index {
             Some(i) if i > 0 && pos < 3.0 => {
@@ -494,12 +516,22 @@ fn apply_property(status: &Arc<Mutex<Status>>, v: &Value) {
     match v["name"].as_str() {
         Some("media-title") => {
             // mpv names a page link by its address until yt-dlp answers; keep the queue's title.
+            // Radio's song names come from the station's metadata below instead.
             let t = v["data"].as_str().unwrap_or("");
-            if !t.is_empty() && !t.starts_with("watch?") && !t.starts_with("https://") {
+            if s.station.is_empty() && !t.is_empty() && !t.starts_with("watch?") && !t.starts_with("https://") {
                 s.title = t.to_string();
             }
         }
         Some("metadata") => {
+            if !s.station.is_empty() {
+                // Stations send "Artist - Title" for the song that's on.
+                let now = v["data"].as_object().and_then(|m| m.iter().find(|(k, _)| k.eq_ignore_ascii_case("icy-title")).and_then(|(_, v)| v.as_str()))
+                    .unwrap_or("").to_string();
+                let (artist, title) = crate::logic::split_now_playing(&now);
+                s.artist = artist;
+                s.title = if title.is_empty() { s.station.clone() } else { title };
+                return;
+            }
             let found = crate::logic::artist_from(&v["data"]);
             if !found.is_empty() {
                 s.artist = found;

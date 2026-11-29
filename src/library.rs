@@ -17,6 +17,7 @@ pub enum Msg {
     Info(Result<serde_json::Value, String>),
     LoginOk(String, Vec<Track>),
     LoginFailed(String, String),
+    Stations(Vec<crate::logic::Station>),
     Problem(String),
 }
 

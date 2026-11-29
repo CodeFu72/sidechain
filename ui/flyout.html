@@ -91,6 +91,10 @@ body.bypassed .mixer .stamp .sub::after, body.bypassed .fxu .stamp .sub::after {
 #screen { display:grid; grid-template-columns:62px 1fr; gap:9px; padding:8px 9px 7px; }
 #art { width:62px; height:62px; border-radius:3px; background:linear-gradient(135deg,#1f2a22,#0b0f0c); background-size:cover; background-position:center; position:relative;
   box-shadow:0 0 0 1px rgba(0,0,0,.8),0 0 10px color-mix(in srgb,var(--led) 22%,transparent); }
+#art.station { display:grid; place-items:center; font:900 22px/1 "Orbitron",sans-serif; color:#111; text-shadow:none; }
+body.onair #shuffle, body.onair #prev, body.onair #next { display:none !important; }
+body.onair #transport { grid-template-columns:1fr 34px; }
+body.onair #seek { pointer-events:none; }
 #art.note::after { content:"♪"; position:absolute; inset:0; display:grid; place-items:center; font-size:26px; color:var(--led); text-shadow:var(--glow); }
 #meta { min-width:0; display:flex; flex-direction:column; gap:3px; }
 #title { font-size:13.5px; font-weight:700; line-height:1.2; display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden; text-shadow:0 0 8px color-mix(in srgb,var(--lcdtext) 30%,transparent); }
@@ -156,7 +160,22 @@ body.bypassed .mixer .stamp .sub::after, body.bypassed .fxu .stamp .sub::after {
 /* ---- LIBRARY --------------------------------------------------------------------------------- */
 .library { --face:linear-gradient(180deg,#26313c,#1b232c); flex:1; min-height:0; display:flex; flex-direction:column; }
 .library .stamp { color:#cfe0ee; }
-#tabs { display:grid; grid-template-columns:repeat(3,1fr); gap:5px; }
+#tabs { display:grid; grid-template-columns:repeat(4,1fr); gap:5px; }
+body.radiomode #tabs .hw:not([data-t="radio"]) { display:none; }
+body.radiomode #tabs { grid-template-columns:1fr; }
+#rbar { display:none; gap:5px; margin-top:6px; }
+#rbar.on { display:flex; }
+#rq { flex:1; min-width:0; -webkit-user-select:text; padding:7px 10px; font:12.5px "Space Grotesk",sans-serif; border:0; outline:none; color:var(--lcdtext); caret-color:var(--led); }
+#rbar .hw { height:30px; padding:0 9px; font:800 7.5px/1 "Orbitron",sans-serif; letter-spacing:1px; }
+.badge { width:30px; height:30px; flex:none; border-radius:3px; display:grid; place-items:center; font:900 10px/1 "Orbitron",sans-serif; color:#111; box-shadow:inset 0 0 0 1px rgba(0,0,0,.4); }
+.row .sub { display:block; font-size:10px; opacity:.6; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.row .star { all:unset; cursor:pointer; padding:2px 6px; font-size:14px; color:color-mix(in srgb,var(--lcdtext) 35%,transparent); }
+.row .star.on { color:var(--led); text-shadow:var(--glow); }
+#seek.live i { animation:livepulse 2.4s ease-in-out infinite; animation-delay:calc(var(--i) * 60ms); }
+@keyframes livepulse { 0%, 100% { background:color-mix(in srgb,var(--led) 14%,#0f120f); box-shadow:none; } 50% { background:color-mix(in srgb,var(--led) 70%,#0f120f); box-shadow:0 0 4px color-mix(in srgb,var(--led) 60%,transparent); } }
+#live { display:none; font:800 9px/1 "Orbitron",sans-serif; letter-spacing:1.4px; color:#ff5a4f; text-shadow:0 0 6px #ff5a4f; }
+#screen.live #live { display:inline; }
+#screen.live #t0, #screen.live #t1, #screen.live .slash { display:none; }
 #tabs .hw { height:24px; font:800 8.5px/1 "Orbitron",sans-serif; letter-spacing:1.6px; text-transform:uppercase; display:flex; gap:6px; justify-content:center; }
 #tabs .hw .led { width:6px; height:6px; }
 #q { -webkit-user-select:text; display:none; margin-top:6px; padding:7px 10px; font:12.5px "Space Grotesk",sans-serif; border:0; outline:none; color:var(--lcdtext); caret-color:var(--led); }
@@ -255,7 +274,7 @@ body.bypassed .mixer .stamp .sub::after, body.bypassed .fxu .stamp .sub::after {
 .choices { display:flex; flex-wrap:wrap; gap:5px; }
 .choices .hw { height:26px; padding:0 10px; font:800 8px/1 "Orbitron",sans-serif; letter-spacing:1.2px; text-transform:uppercase; }
 .choices .hw[disabled] { opacity:.35; pointer-events:none; }
-.big2 { display:grid; grid-template-columns:1fr 1fr; gap:6px; }
+.big2 { display:grid; grid-template-columns:1fr 1fr 1fr; gap:6px; }
 .big2 .hw { height:38px; flex-direction:column; gap:3px; display:flex; font:900 8.5px/1 "Orbitron",sans-serif; letter-spacing:1.4px; }
 .big2 .hw small { font:500 9.5px/1 "Space Grotesk",sans-serif; letter-spacing:0; opacity:.7; text-transform:none; }
 #sstat { display:flex; align-items:center; gap:7px; padding:7px 10px; min-height:30px; font-size:11.5px; line-height:1.35; }
@@ -368,7 +387,7 @@ body.remote #l-remote { display:block !important; }
 #note { position:absolute; left:calc(var(--ear) + 6px); right:calc(var(--ear) + 6px); bottom:18px; z-index:9; padding:8px 11px; border-radius:4px; display:none;
   font-size:12px; color:var(--lcdtext); background:var(--lcd); box-shadow:0 6px 18px rgba(0,0,0,.6),inset 0 0 0 1px color-mix(in srgb,var(--warn) 60%,transparent); }
 #note.on { display:block; }
-@media (prefers-reduced-motion:reduce) { #seek.loading i, #fetching, #infostat.busy span::after, #flip.turn-out, #flip.turn-in { animation:none; } #sheet { transition:none; } }
+@media (prefers-reduced-motion:reduce) { #seek.live i, #seek.loading i, #fetching, #infostat.busy span::after, #flip.turn-out, #flip.turn-in { animation:none; } #sheet { transition:none; } }
 </style></head><body>
 <div id="rack"><div id="flip"><div class="face" id="front">
   <div class="rail"><span class="brand"><b>S</b>IDECHAIN</span><span class="railacts">
@@ -384,7 +403,7 @@ body.remote #l-remote { display:block !important; }
       <div id="meta">
         <div id="title">Loading your music…</div>
         <div id="artist"></div>
-        <div id="readout"><span class="digits" id="t0">0:00</span><span class="digits" style="opacity:.5">/</span><span class="digits" id="t1">0:00</span>
+        <div id="readout"><span id="live">● LIVE</span><span class="digits" id="t0">0:00</span><span class="digits slash" style="opacity:.5">/</span><span class="digits" id="t1">0:00</span>
           <span id="fetching">FETCHING</span><span id="bpm"><span class="led" id="beat"></span><span class="digits" id="bpmv">--- BPM</span></span></div>
       </div>
       <div id="seek" role="slider" aria-label="Position" tabindex="0"></div>
@@ -428,13 +447,15 @@ body.remote #l-remote { display:block !important; }
 
   <section class="unit library brushed" data-unit="library" aria-label="Your music">
     <div class="stamp"><span class="model">LIB-3</span><span class="sub" id="libsub">Your Music</span></div>
-    <nav id="tabs"><button class="hw" data-t="liked"><span class="led"></span>Liked</button><button class="hw" data-t="playlists"><span class="led"></span>Playlists</button><button class="hw" data-t="search"><span class="led"></span>Search</button></nav>
+    <nav id="tabs"><button class="hw" data-t="liked"><span class="led"></span>Liked</button><button class="hw" data-t="playlists"><span class="led"></span>Playlists</button><button class="hw" data-t="search"><span class="led"></span>Search</button><button class="hw" data-t="radio"><span class="led"></span>Radio</button></nav>
     <input id="q" class="lcd" placeholder="Search YouTube Music, then Enter" aria-label="Search YouTube Music">
+    <div id="rbar"><input id="rq" class="lcd" placeholder="Station, genre or city, then Enter" aria-label="Search radio stations"><button class="hw" id="rtop">TOP</button><button class="hw" id="rfav">★ MINE</button></div>
     <div id="listwrap" class="lcd">
       <div class="list" id="l-liked"><div class="empty">Loading your Liked Music…</div></div>
       <div class="list" id="l-playlists"><div class="empty">Loading your playlists…</div></div>
       <div class="list" id="l-search"><div class="empty">Type above and press Enter.</div></div>
       <div class="list" id="l-remote"></div>
+      <div class="list" id="l-radio"><div class="empty">Tap TOP for the most played stations, or search above.</div></div>
     </div>
   </section>
 
@@ -467,7 +488,8 @@ body.remote #l-remote { display:block !important; }
     <div class="step"><b>1</b>POWER CHECK</div>
     <div class="lcd panel" id="sdeps"></div>
     <div class="step"><b>2</b>WHERE YOUR MUSIC COMES FROM</div>
-    <div class="big2"><button class="hw" id="s-yt" data-src="youtube">YOUTUBE MUSIC<small>Play it here, with EQ</small></button><button class="hw" id="s-rm" data-src="remote">REMOTE<small>Drive Spotify &amp; others</small></button></div>
+    <div class="big2"><button class="hw" id="s-yt" data-src="youtube">YOUTUBE MUSIC<small>Play it here, with EQ</small></button><button class="hw" id="s-rd" data-src="radio">RADIO<small>No account needed</small></button><button class="hw" id="s-rm" data-src="remote">REMOTE<small>Drive other players</small></button></div>
+    <div id="s-rdpane" hidden><div class="fine2" style="margin:2px 0 5px">Thousands of internet radio stations from Radio Browser, a free community directory. Everything in the rack works on them.</div><div class="choices"><button class="hw" id="s-userad">USE RADIO</button></div></div>
     <div id="s-ytpane"><div class="fine2" style="margin:2px 0 5px">Which browser are you signed into music.youtube.com with?</div><div class="choices" id="sbrowsers"></div></div>
     <div id="s-rmpane" hidden><div class="fine2" style="margin:2px 0 5px">Start your player, then pick it. Volume, transport and Artist Info work; EQ needs YouTube Music.</div><div class="choices" id="splayers"></div></div>
     <div class="lcd" id="sstat"><span class="led" id="sled"></span><span id="stext">Pick a source.</span></div>
@@ -620,7 +642,9 @@ function tab(name) {
   document.querySelectorAll("#tabs .hw").forEach(b => { const on = b.dataset.t === name; b.classList.toggle("lit", on); b.querySelector(".led").classList.toggle("on", on); });
   document.querySelectorAll(".list").forEach(l => l.classList.toggle("on", l.id === "l-" + name));
   $("q").classList.toggle("on", name === "search");
+  $("rbar").classList.toggle("on", name === "radio");
   if (name === "search") $("q").focus();
+  if (name === "radio" && !radioLoaded) { radioLoaded = true; showRadio("top"); }
 }
 document.querySelectorAll("#tabs .hw").forEach(b => b.onclick = () => tab(b.dataset.t));
 $("q").addEventListener("focus", () => send({cmd:"focus", on:true}));
@@ -788,6 +812,41 @@ $("eng").onclick = () => { if (setupLocked()) return; closeOverlays(); turn(true
 $("tofront").onclick = () => turn(false);
 addEventListener("keydown", e => { if (rear && e.key === "Escape") turn(false); });
 
+// ---- internet radio -------------------------------------------------------------------------
+let radioLoaded = false, radioFavs = [], radioView = "top", radioPlaying = "";
+const badgeColor = name => `hsl(${[...name].reduce((h, c) => (h * 31 + c.charCodeAt(0)) % 360, 7)} 55% 62%)`;
+const initials = name => name.replace(/[^A-Za-z0-9 ]/g, " ").trim().split(/\s+/).slice(0, 2).map(w => w[0]).join("").toUpperCase() || "♪";
+function stationRows(list) {
+  const box = $("l-radio"); box.textContent = "";
+  if (!list.length) { box.append(el("div", "empty", radioView === "mine" ? "Star a station (☆) to keep it here." : "No stations found.")); return; }
+  list.forEach(st => {
+    const r = el("div", "row" + (st.uuid === radioPlaying ? " playing" : "")); r.dataset.id = st.uuid; r.title = st.name;
+    const b = el("span", "badge", initials(st.name)); b.style.background = badgeColor(st.name);
+    const t = el("div", "rt", st.name); t.append(el("span", "sub", [st.tags, st.country, st.bitrate ? `${st.codec} ${st.bitrate}k` : st.codec].filter(Boolean).join(" · ")));
+    const fav = radioFavs.some(f => f.uuid === st.uuid), star = el("button", "star" + (fav ? " on" : ""), fav ? "★" : "☆");
+    star.title = fav ? "Remove from your stations" : "Keep in your stations";
+    star.onclick = e => { e.stopPropagation(); radioFavs = fav ? radioFavs.filter(f => f.uuid !== st.uuid) : [...radioFavs, st]; send({cmd:"radio_favs", v:radioFavs}); stationRows(radioView === "mine" ? radioFavs : list); };
+    r.append(b, t, star);
+    r.onclick = () => { radioPlaying = st.uuid; send({cmd:"radio_play", station:st}); document.querySelectorAll("#l-radio .row").forEach(x => x.classList.toggle("playing", x.dataset.id === st.uuid)); };
+    box.append(r);
+  });
+}
+function showRadio(view, q) {
+  radioView = view;
+  $("rtop").classList.toggle("lit", view === "top"); $("rfav").classList.toggle("lit", view === "mine");
+  if (view === "mine") { stationRows(radioFavs); return; }
+  $("l-radio").innerHTML = '<div class="empty">Tuning in…</div>';
+  send(view === "search" ? {cmd:"radio_search", q} : {cmd:"radio_top"});
+}
+$("rtop").onclick = () => showRadio("top");
+$("rfav").onclick = () => showRadio("mine");
+$("rq").addEventListener("focus", () => send({cmd:"focus", on:true}));
+$("rq").addEventListener("blur", () => send({cmd:"focus", on:false}));
+$("rq").addEventListener("keydown", e => {
+  if (e.key === "Enter" && $("rq").value.trim()) showRadio("search", $("rq").value.trim());
+  if (e.key === "Escape") $("rq").blur();
+});
+
 // ---- setup ------------------------------------------------------------------------------------
 let setupData = null, firstRun = false, chosen = "", connected = false;
 const PKG = { mpv:"mpv", ytdlp:"yt-dlp", js:"nodejs", curl:"curl" };
@@ -829,7 +888,18 @@ function drawPlayers(players) {
   });
   const back = el("div", "row"); back.append(el("div", "rt", "⚙ Switch to YouTube Music…")); back.onclick = () => openSetup(); box.append(back);
 }
-function pick(src) { if (!connected) sstat(src === "remote" ? "Pick the player to drive." : "Pick the browser you use for YouTube Music.", ""); chosen = src; $("s-yt").classList.toggle("lit", src === "youtube"); $("s-rm").classList.toggle("lit", src === "remote"); $("s-ytpane").hidden = src !== "youtube"; $("s-rmpane").hidden = src !== "remote"; }
+function pick(src) {
+  if (!connected) sstat(src === "remote" ? "Pick the player to drive." : src === "radio" ? "Press USE RADIO." : "Pick the browser you use for YouTube Music.", "");
+  chosen = src;
+  for (const [id, v] of [["s-yt", "youtube"], ["s-rd", "radio"], ["s-rm", "remote"]]) $(id).classList.toggle("lit", src === v);
+  $("s-ytpane").hidden = src !== "youtube"; $("s-rdpane").hidden = src !== "radio"; $("s-rmpane").hidden = src !== "remote";
+}
+$("s-rd").onclick = () => pick("radio");
+$("s-userad").onclick = () => {
+  send({cmd:"use_radio"}); if (setupData) setupData.source = "radio";
+  connected = true; $("sgo").disabled = false; $("sclose").hidden = false;
+  sstat("Radio is on. Pick a station from the RADIO tab.", "ok");
+};
 $("s-yt").onclick = () => pick("youtube");
 $("s-rm").onclick = () => { pick("remote"); send({cmd:"players"}); };
 let connecting = "";
@@ -1254,6 +1324,10 @@ window.sidechain = {
     duration = s.dur || 0;
     if (!seeking) { setSeek(duration ? s.pos/duration : 0); $("t0").textContent = fmt(s.pos); }
     $("t1").textContent = fmt(duration);
+    // Radio: live, so the bar breathes instead of filling, and the time says LIVE.
+    const live = !!s.station && !s.loading;
+    $("screen").classList.toggle("live", live); $("seek").classList.toggle("live", live && !s.paused);
+    if (s.station) $("artist").textContent = s.artist ? `${s.artist} · ${s.station}` : s.station;
     const beat = $("beat");
     if (s.bpm && !s.paused) {
       $("bpmv").textContent = String(s.bpm).padStart(3, " ") + " BPM";
@@ -1266,13 +1340,20 @@ window.sidechain = {
     if (START_TAB === "info" && artistNow && !info && !infoBusy) ask(false);
     if (!infoBusy && artistNow && infoFor && artistNow !== infoFor && !$("sheet").classList.contains("open")) status(`Press for ${artistNow}`, "");
     document.body.classList.toggle("remote", s.mode === "remote");
-    $("libsub").textContent = s.mode === "remote" ? "Players" : "Your Music";
-    $("decksub").textContent = s.mode === "remote" ? "Remote Transport" : "YouTube Music Transport";
+    $("libsub").textContent = s.mode === "remote" ? "Players" : s.mode === "radio" ? "Radio" : "Your Music";
+    $("decksub").textContent = s.mode === "remote" ? "Remote Transport" : s.station ? "Radio · On Air" : "YouTube Music Transport";
+    document.body.classList.toggle("onair", !!s.station);
     const key = s.id || s.art || "";
     if (key !== playingId) {
       playingId = key;
-      const art = $("art"), url = s.art ? s.art : s.id ? `https://i.ytimg.com/vi/${s.id}/hqdefault.jpg` : "";
-      if (!url) { art.classList.add("note"); art.style.backgroundImage = ""; }
+      const art = $("art"), url = s.station ? "" : s.art ? s.art : s.id ? `https://i.ytimg.com/vi/${s.id}/hqdefault.jpg` : "";
+      art.classList.remove("station"); art.textContent = "";
+      if (s.station) {
+        // A station gets its badge: initials on its own color.
+        art.classList.remove("note"); art.classList.add("station"); art.style.backgroundImage = ""; art.style.background = badgeColor(s.station); art.textContent = initials(s.station);
+        radioPlaying = s.id;
+      } else art.style.background = "";
+      if (!url && !s.station) { art.classList.add("note"); art.style.backgroundImage = ""; }
       if (url) { const im = new Image(); im.onload = () => { art.classList.remove("note"); art.style.backgroundImage = `url("${url}")`; }; im.onerror = () => { art.classList.add("note"); art.style.backgroundImage = ""; }; im.src = url; }
       document.querySelectorAll(".row").forEach(r => r.classList.toggle("playing", r.dataset.id === playingId));
     }
@@ -1287,6 +1368,8 @@ window.sidechain = {
     if (s.rack && Array.isArray(s.rack.order)) rack = { order:s.rack.order.map(String), hidden:(s.rack.hidden || []).map(String), colors:s.rack.colors || {} };
     if (s.patches && typeof s.patches === "object") patches = s.patches;
     if (s.midi && typeof s.midi === "object") midiMap = s.midi;
+    if (Array.isArray(s.radio_favorites)) radioFavs = s.radio_favorites.filter(f => f && f.uuid && f.url);
+    if (s.source === "radio") { document.body.classList.add("radiomode"); tab("radio"); }
     idleSlide = !!s.idle_slide; idleSecs = Number(s.idle_secs) || 120;
     setBypass(!!s.bypass, false);
     applyRack();
@@ -1302,7 +1385,8 @@ window.sidechain = {
     drawSetup();
   },
   players(list) { if (setupData) setupData.players = list; drawPlayers(list); },
-  mode(m) { document.body.classList.toggle("remote", m === "remote"); if (setupData) setupData.source = m; },
+  mode(m) { document.body.classList.toggle("remote", m === "remote"); document.body.classList.toggle("radiomode", m === "radio"); if (m === "radio") tab("radio"); if (setupData) setupData.source = m; },
+  stations(list) { if (radioView !== "mine") stationRows(list); },
   loginResult(r) {
     if (r.browser && connecting && r.browser !== connecting) return; // an older test, for another browser
     if (r.ok) {
@@ -1328,7 +1412,7 @@ window.sidechain = {
     drawInfo(); sheet(true);
   },
 };
-tab(["liked","playlists","search"].includes(START_TAB) ? START_TAB : "liked");
+tab(["liked","playlists","search","radio"].includes(START_TAB) ? START_TAB : "liked");
 if (START_TAB === "rear") setTimeout(() => turn(true), 600);
 if (START_TAB === "rack") setTimeout(() => $("rackbtn").click(), 900);
 status("Press for the band's story", "");

@@ -4,10 +4,13 @@ use std::time::{Duration, Instant};
 
 pub const GRACE: Duration = Duration::from_secs(3);
 
-#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Track {
     pub id: String,
     pub title: String,
+    /// A radio station's stream (played as is); None for a YouTube song.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stream: Option<String>,
 }
 
 /// When the panel is out. It slides out after the idle timeout and stays briefly once you move, so
@@ -73,6 +76,50 @@ pub fn panel_ease(progress: f64) -> f64 {
 /// When a YouTube audio link stops working: its `expire=` value (seconds since 1970).
 pub fn link_expires(url: &str) -> Option<u64> {
     url.split(['?', '&']).find_map(|part| part.strip_prefix("expire=")).and_then(|v| v.parse().ok())
+}
+
+/// A radio station from Radio Browser, as the page lists it.
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct Station {
+    pub uuid: String,
+    pub name: String,
+    pub url: String,
+    pub tags: String,
+    pub country: String,
+    pub codec: String,
+    pub bitrate: u64,
+}
+
+/// Radio Browser's JSON to stations: only working http(s) streams, names tidied, no duplicates.
+pub fn parse_stations(json: &str) -> Vec<Station> {
+    let list: Vec<serde_json::Value> = serde_json::from_str(json).unwrap_or_default();
+    let mut seen = std::collections::HashSet::new();
+    list.iter().filter_map(|s| {
+        let url = s["url_resolved"].as_str().filter(|u| !u.is_empty()).or(s["url"].as_str())?.trim().to_string();
+        let uuid = s["stationuuid"].as_str()?.to_string();
+        let ok = (url.starts_with("https://") || url.starts_with("http://")) && !url.chars().any(char::is_whitespace)
+            && uuid.chars().all(|c| c.is_ascii_hexdigit() || c == '-');
+        let name = clean_name(s["name"].as_str().unwrap_or(""));
+        (ok && !name.is_empty() && seen.insert(uuid.clone())).then(|| Station {
+            uuid,
+            name,
+            url,
+            tags: s["tags"].as_str().unwrap_or("").split(',').filter(|t| !t.trim().is_empty()).take(3).collect::<Vec<_>>().join(", "),
+            country: s["countrycode"].as_str().unwrap_or("").chars().take(3).collect(),
+            codec: s["codec"].as_str().unwrap_or("").chars().take(8).collect(),
+            bitrate: s["bitrate"].as_u64().unwrap_or(0),
+        })
+    }).collect()
+}
+
+/// A station's "now playing" line ("Artist - Title") split in two; the whole line is the title
+/// when there's no clear artist.
+pub fn split_now_playing(line: &str) -> (String, String) {
+    let line = clean_name(line);
+    match line.split_once(" - ") {
+        Some((a, t)) if !a.trim().is_empty() && !t.trim().is_empty() => (a.trim().to_string(), t.trim().to_string()),
+        _ => (String::new(), line),
+    }
 }
 
 /// yt-dlp's "artist<TAB>title<TAB>link" line for a song fetched ahead of time.
@@ -275,7 +322,7 @@ pub fn parse_tracks(output: &str) -> Vec<Track> {
         .lines()
         .filter_map(|l| l.split_once('\t'))
         .filter(|(id, _)| !id.is_empty() && *id != "NA")
-        .map(|(id, title)| Track { id: id.to_string(), title: title.trim().to_string() })
+        .map(|(id, title)| Track { id: id.to_string(), title: title.trim().to_string(), stream: None })
         .collect()
 }
 
@@ -598,7 +645,7 @@ mod tests {
     #[test]
     fn track_lines_parse_and_junk_is_skipped() {
         let t = parse_tracks("abc\tTank!\nNA\tDeleted\nnonsense\n\tNo id\n");
-        assert_eq!(t, vec![Track { id: "abc".into(), title: "Tank!".into() }]);
+        assert_eq!(t, vec![Track { id: "abc".into(), title: "Tank!".into(), stream: None }]);
     }
 
     #[test]
@@ -709,5 +756,28 @@ mod tests {
         assert_eq!(link_expires("https://rr1.googlevideo.com/videoplayback?expire=1795900000&ei=x"), Some(1795900000));
         assert_eq!(link_expires("https://rr1.googlevideo.com/videoplayback?ei=x&expire=17"), Some(17));
         assert_eq!(link_expires("https://example.com/a?b=c"), None);
+    }
+
+    #[test]
+    fn stations_parse_and_bad_ones_drop() {
+        let json = r#"[
+            {"stationuuid":"d284-20a4","name":"101 SMOOTH JAZZ","url_resolved":"http://jking.cdnstream1.com/b22139_128mp3","tags":"easy listening,jazz,smooth jazz,more","countrycode":"US","codec":"MP3","bitrate":192},
+            {"stationuuid":"d284-20a4","name":"dupe","url_resolved":"http://a/b"},
+            {"stationuuid":"aaaa","name":"Bad","url_resolved":"file:///etc/passwd"},
+            {"stationuuid":"bbbb","name":"Bad 2","url_resolved":"javascript:alert(1)"},
+            {"stationuuid":"cc'; drop","name":"Bad id","url_resolved":"https://x/y"},
+            {"stationuuid":"dddd","name":"","url_resolved":"https://x/y"}]"#;
+        let s = parse_stations(json);
+        assert_eq!(s.len(), 1);
+        assert_eq!(s[0].name, "101 SMOOTH JAZZ");
+        assert_eq!(s[0].tags, "easy listening, jazz, smooth jazz");
+        assert!(parse_stations("not json").is_empty());
+    }
+
+    #[test]
+    fn now_playing_lines_split_into_artist_and_title() {
+        assert_eq!(split_now_playing("The Cure - Lovesong"), ("The Cure".into(), "Lovesong".into()));
+        assert_eq!(split_now_playing("Morning Show with Dave"), ("".into(), "Morning Show with Dave".into()));
+        assert_eq!(split_now_playing(" - "), ("".into(), "-".into()));
     }
 }

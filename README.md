@@ -17,7 +17,7 @@ Built for [Omarchy](https://omarchy.org) (Arch Linux + Hyprland); it uses Hyprla
 - **FX-7** — Reverb, Echo, Compressor, Tape / Lo-fi, Stereo Width, Speed (Slowed + Reverb or Nightcore, pitch follows like a record) and Ducking.
 - **VU-2** — an analog VU needle with a peak light, and an 8-band spectrum.
 - **AI-1 Artist Info** — the band's history, where they are now, top songs (click one to play it right away; your queue carries on after) and sources. Uses [Claude Code](https://claude.com/claude-code) with web search if you have it, otherwise free Wikipedia + MusicBrainz facts. Every answer is saved as a Markdown note and only looked up again when you press ↻.
-- **LIB-3** — your Liked songs, playlists and search.
+- **LIB-3** — your Liked songs, playlists and search, plus **Radio**: thousands of internet radio stations from [Radio Browser](https://www.radio-browser.info), a free community directory. Search by name, genre or city, browse the most played, and star your own.
 
 **Engineering** turns the rack around:
 - **FX ROUTING** — drag cables from DECK OUT through the effect units to MIX IN. The signal follows the cables from DECK OUT, so cable order is effect order; units it doesn't reach are bypassed. Patch OTHER APPS into Ducking's SC IN and your music dips whenever another app plays (a call, a video), then comes back — a real sidechain.
@@ -30,6 +30,7 @@ Built for [Omarchy](https://omarchy.org) (Arch Linux + Hyprland); it uses Hyprla
 On first run a SETUP display asks:
 
 - **YouTube Music** — pick the browser you're signed into music.youtube.com with (Chromium, Chrome, Brave, Firefox, Vivaldi, Edge, Opera). Sidechain reads that browser's existing login the way [yt-dlp](https://github.com/yt-dlp/yt-dlp) does and proves it by loading a few of your Liked songs. **Sidechain never asks for your password and never sends your login anywhere but YouTube.** EQ, effects and meters work with this source.
+- **Internet Radio** — no account at all. Pick stations from the Radio tab; everything in the rack works on them, and Artist Info follows the song the station says is on.
 - **Remote** — drive a player that's already running (Spotify, Tidal, a browser tab…) through MPRIS. Transport, volume and Artist Info work; EQ and effects need the YouTube Music source because they shape Sidechain's own audio.
 
 > **Please read:** YouTube's terms of service may not allow third-party players like this one, and YouTube can change things at any time. Use it at your own risk. Sidechain is not affiliated with YouTube, Google, Spotify or Reason Studios.
@@ -55,6 +56,7 @@ Not on Arch? You need the same pieces: a C toolchain and pkg-config, Rust, mpv, 
 - The beat light and meters read **only Sidechain's own audio stream**, never the microphone, and only while the rack is open and music plays.
 - Ducking only checks *whether* other apps are playing (through `pactl`), not what they play.
 - To start the first song right away next time, Sidechain keeps the last song link it fetched (`ready.json`, readable only by you). It's a YouTube streaming link tied to your network address that stops working after a few hours; it's deleted once used, and when you change logins or switch to Remote.
+- Radio searches go to Radio Browser, and playing a station tells Radio Browser it was played (that's how the directory ranks stations). Station logos aren't loaded; each station gets a colored badge instead.
 - Artist Info sends the artist and song name to Claude (if you use it), Wikipedia, MusicBrainz and YouTube Music search.
 
 ## For developers
