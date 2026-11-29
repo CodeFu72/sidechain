@@ -492,7 +492,14 @@ fn activate(app: &gtk4::Application, summon: Rc<Cell<bool>>) {
         library::play_query(&tx, query);
     } else if settings.borrow().source == "youtube" {
         let saved = store::load_liked();
-        if !saved.is_empty() {
+        let now_unix = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs());
+        // A song link saved last time (and still valid) starts the music right away.
+        let quick = store::load_ready(now_unix).filter(|r| saved.iter().any(|t| t.id == r.id) && !no_login);
+        if let (Some(first), false) = (quick, saved.is_empty()) {
+            player.play_ready_first(&saved, &first);
+            *liked.borrow_mut() = saved;
+            started.set(true);
+        } else if !saved.is_empty() {
             player.play(&saved, 0, true);
             *liked.borrow_mut() = saved;
             started.set(true);
@@ -593,7 +600,10 @@ fn activate(app: &gtk4::Application, summon: Rc<Cell<bool>>) {
                     eprintln!("sidechain: login from {browser}: {e}");
                     call(&tick_web, "loginResult", &[serde_json::json!({ "ok": false, "browser": browser, "why": logic::login_problem(&e) })]);
                 }
-                Msg::Ready(at, id, url, title, artist) => tick_player.swap_in(at, &id, &url, &title, &artist),
+                Msg::Ready(at, id, url, title, artist) => {
+                    tick_player.swap_in(at, &id, &url, &title, &artist);
+                    store::save_ready(&store::ReadyLink { id, title, artist, url });
+                }
                 Msg::Problem(e) => {
                     eprintln!("sidechain: {e}");
                     call(&tick_web, "note", &[serde_json::json!("YouTube didn't answer just now. Your music keeps playing.")]);
@@ -670,6 +680,8 @@ fn activate(app: &gtk4::Application, summon: Rc<Cell<bool>>) {
                 "dur": status.dur,
                 "bpm": bpm,
                 "phase": (phase * 20.0).round() / 20.0,
+                // Getting the song from YouTube: the deck shows it's working.
+                "loading": !remote_mode && !status.idle && !status.paused && (shown != status.title || status.dur <= 0.0),
                 "id": status.id,
                 "art": art,
                 "mode": if remote_mode { "remote" } else { "youtube" },

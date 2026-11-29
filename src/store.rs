@@ -68,6 +68,27 @@ pub fn artists_dir(settings: &Settings) -> PathBuf {
     }
 }
 
+/// The last song link fetched ahead, so the next launch can start playing right away.
+#[derive(Serialize, Deserialize, Clone, Default)]
+pub struct ReadyLink {
+    pub id: String,
+    pub title: String,
+    pub artist: String,
+    pub url: String,
+}
+
+pub fn save_ready(link: &ReadyLink) {
+    if let Ok(text) = serde_json::to_string(link) {
+        write_private(&path().with_file_name("ready.json"), &text);
+    }
+}
+
+/// The saved link, only if YouTube says it's still good for at least ten more minutes.
+pub fn load_ready(now_unix: u64) -> Option<ReadyLink> {
+    let link: ReadyLink = serde_json::from_str(&std::fs::read_to_string(path().with_file_name("ready.json")).ok()?).ok()?;
+    (crate::logic::link_expires(&link.url)? > now_unix + 600).then_some(link)
+}
+
 fn liked_path() -> PathBuf {
     path().with_file_name("liked.json")
 }

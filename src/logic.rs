@@ -70,6 +70,11 @@ pub fn panel_ease(progress: f64) -> f64 {
     1.0 - (1.0 - p).powi(3)
 }
 
+/// When a YouTube audio link stops working: its `expire=` value (seconds since 1970).
+pub fn link_expires(url: &str) -> Option<u64> {
+    url.split(['?', '&']).find_map(|part| part.strip_prefix("expire=")).and_then(|v| v.parse().ok())
+}
+
 /// yt-dlp's "artist<TAB>title<TAB>link" line for a song fetched ahead of time.
 pub fn parse_ready(output: &str) -> Option<(String, String, String)> {
     let line = output.lines().rev().find(|l| l.matches('\t').count() >= 2)?;
@@ -706,5 +711,12 @@ mod tests {
         assert_eq!(parse_ready("SEATBELTS - Topic\tTank!\thttps://a/b").unwrap().0, "SEATBELTS");
         assert!(parse_ready("x\ty\tjavascript:alert(1)").is_none());
         assert!(parse_ready("ERROR: Sign in to confirm").is_none());
+    }
+
+    #[test]
+    fn link_expiry_is_read_from_the_link() {
+        assert_eq!(link_expires("https://rr1.googlevideo.com/videoplayback?expire=1795900000&ei=x"), Some(1795900000));
+        assert_eq!(link_expires("https://rr1.googlevideo.com/videoplayback?ei=x&expire=17"), Some(17));
+        assert_eq!(link_expires("https://example.com/a?b=c"), None);
     }
 }

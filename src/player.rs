@@ -118,13 +118,7 @@ impl Player {
         let mut order: Vec<&Track> = tracks[start..].iter().chain(tracks[..start].iter()).collect();
         if shuffle {
             // Shuffle here, so the first song mpv loads is the one that plays (no wasted fetch).
-            let mut seed = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(7, |d| d.as_nanos() as u64) | 1;
-            for i in (1..order.len()).rev() {
-                seed ^= seed << 13;
-                seed ^= seed >> 7;
-                seed ^= seed << 17;
-                order.swap(i, (seed % (i as u64 + 1)) as usize);
-            }
+            shuffle_in_place(&mut order);
         }
         for (i, t) in order.iter().enumerate() {
             let flag = if i == 0 { "replace" } else { "append" };
@@ -134,6 +128,34 @@ impl Player {
             *q = order.into_iter().cloned().collect();
         }
         self.send(json!(["set_property", "pause", false]));
+    }
+
+    /// Start with a song whose link was saved last time (instant), then the rest shuffled.
+    pub fn play_ready_first(&self, tracks: &[Track], first: &crate::store::ReadyLink) {
+        let rest: Vec<Track> = tracks.iter().filter(|t| t.id != first.id).cloned().collect();
+        if let Ok(mut r) = self.ready.lock() {
+            r.insert(first.url.clone(), (first.id.clone(), first.artist.clone()));
+        }
+        self.send(json!({ "name": "loadfile", "url": first.url, "flags": "replace", "options": { "force-media-title": first.title } }));
+        self.play_rest(&rest, true);
+        if let Ok(mut q) = self.queue.lock() {
+            q.insert(0, Track { id: first.id.clone(), title: first.title.clone() });
+        }
+        self.send(json!(["set_property", "pause", false]));
+    }
+
+    /// Append tracks after what's loaded (shuffled if asked), keeping the queue copy in step.
+    fn play_rest(&self, tracks: &[Track], shuffle: bool) {
+        let mut order: Vec<&Track> = tracks.iter().collect();
+        if shuffle {
+            shuffle_in_place(&mut order);
+        }
+        for t in &order {
+            self.send(json!(["loadfile", format!("https://www.youtube.com/watch?v={}", t.id), "append"]));
+        }
+        if let Ok(mut q) = self.queue.lock() {
+            *q = order.into_iter().cloned().collect();
+        }
     }
 
     /// Play one track right away, keeping the rest of the queue after it.
@@ -236,6 +258,16 @@ fn ytdl_options(cookie_source: Option<&str>) -> String {
         parts.push(format!("js-runtimes={js}"));
     }
     parts.join(",")
+}
+
+fn shuffle_in_place<T>(items: &mut [T]) {
+    let mut seed = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(7, |d| d.as_nanos() as u64) | 1;
+    for i in (1..items.len()).rev() {
+        seed ^= seed << 13;
+        seed ^= seed >> 7;
+        seed ^= seed << 17;
+        items.swap(i, (seed % (i as u64 + 1)) as usize);
+    }
 }
 
 fn apply_event(status: &Arc<Mutex<Status>>, ready: &Arc<Mutex<HashMap<String, (String, String)>>>, v: &Value) {
