@@ -1,6 +1,7 @@
 # Changelog
 
 ## 0.1.0-alpha.1 — first public release (2026-11-28)
+- **Artist Info for mixes and channels:** a YouTube mix or channel (like a phonk mix series) now gets notes about the channel and its style instead of "couldn't tell who this is". Errors are shorter, wrap to two lines, and clear when the song changes. Sidechain also tidies away control files left by earlier runs.
 - **Artist Info shows its progress:** while Claude looks up a band, the display shows what it is doing right now (each web search, reading the results, writing the notes) and a bar with the seconds left, based on how long your recent lookups took.
 - **Leveler:** a new FX-7 unit that keeps every song and radio station at about the same loudness, so you stop reaching for the volume. LEVEL sets the target, SMOOTH how gently it moves, and a meter shows how much it's turning the music up or down right now. It never boosts more than 18 dB, so quiet intros and silence aren't pumped up. Patch it in like any other effect; BYPASS turns it off too.
 - **Scrolling past knobs:** a trackpad or wheel scroll of the rack no longer turns knobs it passes over. Move onto a knob (or click it), then scroll to adjust it.

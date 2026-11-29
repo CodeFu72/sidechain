@@ -462,7 +462,7 @@ pub fn parse_info(reply: &str) -> Result<serde_json::Value, String> {
         return Err("Claude's answer didn't come through.".into());
     }
     if a["found"].as_bool() != Some(true) {
-        return Err("Claude couldn't tell which artist this is.".into());
+        return Err("Couldn't tell who this is. Try another song.".into());
     }
     let sources: Vec<serde_json::Value> = a["sources"].as_array().cloned().unwrap_or_default().into_iter()
         .filter(|s| s["url"].as_str().is_some_and(|u| u.starts_with("https://") || u.starts_with("http://")))
@@ -503,6 +503,11 @@ pub fn info_step(line: &serde_json::Value, searches: &mut (u32, u32)) -> Option<
         }
         _ => None,
     }
+}
+
+/// The process id in a Sidechain control socket's name, `sidechain-<pid>.sock`.
+pub fn socket_pid(name: &str) -> Option<u32> {
+    name.strip_prefix("sidechain-")?.strip_suffix(".sock")?.parse().ok()
 }
 
 /// How long a Claude lookup usually takes here: the median of the recent ones, or 32 s at first.
@@ -726,6 +731,9 @@ mod tests {
         let done = serde_json::json!({"type":"user","message":{"content":[{"type":"tool_result","content":"Structured output provided successfully"}]}});
         assert_eq!(info_step(&done, &mut n), None);
         assert_eq!(info_step(&serde_json::json!({"type":"result"}), &mut n), None);
+        assert_eq!(socket_pid("sidechain-347080.sock"), Some(347080));
+        assert_eq!(socket_pid("sidechain-x.sock"), None);
+        assert_eq!(socket_pid("other-12.sock"), None);
         assert_eq!(info_estimate(&[]), 32.0);
         assert_eq!(info_estimate(&[30.7, 41.0, 28.2, 1.0, 900.0]), 31.0);
     }

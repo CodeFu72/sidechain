@@ -204,6 +204,7 @@ impl Player {
             crate::store::private_dir(&dir);
             dir
         });
+        sweep_old_sockets(&runtime);
         let socket = runtime.join(format!("sidechain-{}.sock", std::process::id())).to_string_lossy().to_string();
         let raw = ytdl_options(cookie_source);
         let client_name = format!("sidechain-{}", std::process::id());
@@ -446,6 +447,18 @@ impl Player {
             let _ = c.wait();
         }
         let _ = std::fs::remove_file(&self.socket);
+    }
+}
+
+/// Remove control sockets left by Sidechains that have quit (a killed mpv never deletes its own).
+fn sweep_old_sockets(dir: &std::path::Path) {
+    let Ok(entries) = std::fs::read_dir(dir) else { return };
+    for e in entries.flatten() {
+        let name = e.file_name().to_string_lossy().to_string();
+        let Some(pid) = crate::logic::socket_pid(&name) else { continue };
+        if pid != std::process::id() && !std::path::Path::new(&format!("/proc/{pid}")).exists() {
+            let _ = std::fs::remove_file(e.path());
+        }
     }
 }
 

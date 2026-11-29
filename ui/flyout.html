@@ -154,6 +154,7 @@ body.onair #seek { pointer-events:none; }
 #infobtn .led { width:8px; height:8px; }
 #infostat { display:flex; align-items:center; padding:0 9px; font:600 9.5px/1.25 "Orbitron",sans-serif; letter-spacing:.6px; color:var(--led); text-shadow:var(--glow); min-width:0; }
 #infostat span { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+#infostat.err span { white-space:normal; display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; }
 #infostat.clock { flex-direction:column; align-items:stretch; justify-content:center; gap:5px; }
 #infoprog { display:none; align-items:center; gap:7px; }
 #infostat.clock #infoprog { display:flex; }
@@ -736,6 +737,7 @@ function status(text, mode) {
   if (mode !== "busy") stopInfoClock();
   $("infotext").textContent = text;
   $("infostat").classList.toggle("busy", mode === "busy");
+  $("infostat").classList.toggle("err", mode === "err");
   $("infoled").className = "led" + (mode === "busy" ? " on" : mode === "ok" ? " green on" : mode === "err" ? " red on" : "");
 }
 const sheetOpen = () => $("sheet").classList.contains("open");
@@ -1399,7 +1401,10 @@ window.sidechain = {
     // While YouTube hands over the song, show that something is happening.
     $("seek").classList.toggle("loading", !!s.loading); $("screen").classList.toggle("loading", !!s.loading);
     if (s.loading) { if (!s.artist) $("artist").textContent = "Getting it from YouTube, a few seconds…"; }
+    const was = artistNow;
     artistNow = s.artist || ""; titleNow = s.title || "";
+    // A new artist: an old error or "saved" line no longer applies (a lookup in progress keeps going).
+    if (artistNow !== was && !infoBusy && infoFor !== artistNow) status("Press for the band's story", "");
     $("playicon").innerHTML = s.paused ? PLAY : PAUSE; $("playword").textContent = s.paused ? "PLAY" : "PAUSE";
     $("play").classList.toggle("lit", !s.paused);
     duration = s.dur || 0;
