@@ -512,6 +512,7 @@ fn activate(app: &gtk4::Application, summon: Rc<Cell<bool>>) {
     let tick_fullscreen = hypr::watch();
     let tick_midi = midi_in.clone();
     let idle_since: Cell<Option<Instant>> = Cell::new(None);
+    let fetched_for: RefCell<(usize, String)> = RefCell::new((usize::MAX, String::new()));
     let fast_slot: Rc<RefCell<Option<Rc<dyn Fn()>>>> = Rc::default();
     let tick_fast = fast_slot.clone();
     let (tick_beat, was_visible) = (beat_active.clone(), Cell::new(false));
@@ -592,6 +593,7 @@ fn activate(app: &gtk4::Application, summon: Rc<Cell<bool>>) {
                     eprintln!("sidechain: login from {browser}: {e}");
                     call(&tick_web, "loginResult", &[serde_json::json!({ "ok": false, "browser": browser, "why": logic::login_problem(&e) })]);
                 }
+                Msg::Ready(at, id, url, title, artist) => tick_player.swap_in(at, &id, &url, &title, &artist),
                 Msg::Problem(e) => {
                     eprintln!("sidechain: {e}");
                     call(&tick_web, "note", &[serde_json::json!("YouTube didn't answer just now. Your music keeps playing.")]);
@@ -600,6 +602,15 @@ fn activate(app: &gtk4::Application, summon: Rc<Cell<bool>>) {
         }
 
         let remote_mode = swap_settings.borrow().source == "remote";
+        // Fetch the next song's audio link while this one plays, once per song.
+        if !remote_mode && !demo() {
+            if let Some((at, next)) = tick_player.up_next() {
+                if *fetched_for.borrow() != (at, next.id.clone()) {
+                    *fetched_for.borrow_mut() = (at, next.id.clone());
+                    library::fetch_ahead(&tick_tx, tick_cookies.borrow().clone(), at, next);
+                }
+            }
+        }
         let playing_now = tick_player.status.lock().map(|s| !s.paused && !s.idle).unwrap_or(false);
         // Listen to the music (beat light, meters) only while the rack is out and something plays.
         tick_beat.store(win.is_visible() && playing_now && !remote_mode, Ordering::Relaxed);
@@ -632,13 +643,13 @@ fn activate(app: &gtk4::Application, summon: Rc<Cell<bool>>) {
         let mut player_label = String::new();
         if remote_mode {
             let r = tick_remote.status.lock().map(|s| s.clone()).unwrap_or_default();
-            status = player::Status { title: r.title, artist: r.artist, pos: r.pos, dur: r.dur, id: String::new(), paused: r.paused, idle: !r.found };
+            status = player::Status { title: r.title, artist: r.artist, pos: r.pos, dur: r.dur, id: String::new(), paused: r.paused, idle: !r.found, ..Default::default() };
             art = r.art;
             player_label = if r.found { r.player } else { String::new() };
         }
         if demo() {
             let secs = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs_f64()).unwrap_or(0.0);
-            status = player::Status { title: "Neon Harbor".into(), artist: "The Patch Cables".into(), pos: 71.0 + secs % 120.0, dur: 254.0, id: String::new(), paused: false, idle: false };
+            status = player::Status { title: "Neon Harbor".into(), artist: "The Patch Cables".into(), pos: 71.0 + secs % 120.0, dur: 254.0, id: String::new(), paused: false, idle: false, ..Default::default() };
         }
         let shown = if remote_mode {
             if player_label.is_empty() { "No player found".to_string() } else if status.title.is_empty() { format!("{player_label} is idle") } else { status.title.clone() }

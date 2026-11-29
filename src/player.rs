@@ -6,6 +6,7 @@ use std::io::{BufRead, BufReader, Write};
 use std::os::unix::net::UnixStream;
 use std::os::unix::process::CommandExt;
 use std::process::{Child, Command, Stdio};
+use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -18,6 +19,9 @@ pub struct Status {
     pub id: String,
     pub paused: bool,
     pub idle: bool,
+    /// Position in mpv's playlist (-1 when nothing is loaded).
+    pub index: i64,
+    pub path: String,
 }
 
 pub struct Player {
@@ -27,6 +31,10 @@ pub struct Player {
     pub status: Arc<Mutex<Status>>,
     socket: String,
     pub client_name: String,
+    /// The tracks in mpv's playlist, in mpv's order, so Sidechain knows what's coming next.
+    queue: Mutex<Vec<Track>>,
+    /// Audio links fetched ahead of time: link -> (video id, artist).
+    ready: Arc<Mutex<HashMap<String, (String, String)>>>,
 }
 
 impl Player {
@@ -67,15 +75,17 @@ impl Player {
         let status = Arc::new(Mutex::new(Status::default()));
         let reader = stream.try_clone().map_err(|e| e.to_string())?;
         let shared = status.clone();
+        let ready: Arc<Mutex<HashMap<String, (String, String)>>> = Arc::default();
+        let ready_for_events = ready.clone();
         std::thread::spawn(move || {
             for line in BufReader::new(reader).lines().map_while(Result::ok) {
                 if let Ok(v) = serde_json::from_str::<Value>(&line) {
-                    apply_event(&shared, &v);
+                    apply_event(&shared, &ready_for_events, &v);
                 }
             }
         });
-        let player = Player { child: Mutex::new(Some(child)), out: Mutex::new(Some(stream)), status, socket, client_name };
-        for (id, name) in [(1, "media-title"), (2, "pause"), (3, "idle-active"), (4, "metadata"), (5, "time-pos"), (6, "duration"), (7, "path")] {
+        let player = Player { child: Mutex::new(Some(child)), out: Mutex::new(Some(stream)), status, socket, client_name, queue: Mutex::default(), ready };
+        for (id, name) in [(1, "media-title"), (2, "pause"), (3, "idle-active"), (4, "metadata"), (5, "time-pos"), (6, "duration"), (7, "path"), (8, "playlist-pos")] {
             player.send(json!(["observe_property", id, name]));
         }
         Ok(player)
@@ -91,7 +101,7 @@ impl Player {
 
     /// A player with no mpv behind it (mpv missing or broken). Every command is a no-op.
     pub fn offline() -> Player {
-        Player { child: Mutex::new(None), out: Mutex::new(None), status: Arc::default(), socket: String::new(), client_name: String::from("sidechain-offline") }
+        Player { child: Mutex::new(None), out: Mutex::new(None), status: Arc::default(), socket: String::new(), client_name: String::from("sidechain-offline"), queue: Mutex::default(), ready: Arc::default() }
     }
 
     /// Follow the playback position only while someone can see it (it updates many times a second).
@@ -105,14 +115,23 @@ impl Player {
             return;
         }
         let start = start.min(tracks.len() - 1);
-        let order = tracks[start..].iter().chain(tracks[..start].iter());
-        for (i, t) in order.enumerate() {
+        let mut order: Vec<&Track> = tracks[start..].iter().chain(tracks[..start].iter()).collect();
+        if shuffle {
+            // Shuffle here, so the first song mpv loads is the one that plays (no wasted fetch).
+            let mut seed = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(7, |d| d.as_nanos() as u64) | 1;
+            for i in (1..order.len()).rev() {
+                seed ^= seed << 13;
+                seed ^= seed >> 7;
+                seed ^= seed << 17;
+                order.swap(i, (seed % (i as u64 + 1)) as usize);
+            }
+        }
+        for (i, t) in order.iter().enumerate() {
             let flag = if i == 0 { "replace" } else { "append" };
             self.send(json!(["loadfile", format!("https://www.youtube.com/watch?v={}", t.id), flag]));
         }
-        if shuffle {
-            self.send(json!(["playlist-shuffle"]));
-            self.send(json!(["playlist-play-index", 0]));
+        if let Ok(mut q) = self.queue.lock() {
+            *q = order.into_iter().cloned().collect();
         }
         self.send(json!(["set_property", "pause", false]));
     }
@@ -120,7 +139,15 @@ impl Player {
     /// Play one track right away, keeping the rest of the queue after it.
     pub fn play_next(&self, track: &Track) {
         // "insert-next-play" only starts it when nothing is playing, so queue it next and skip to it.
-        let idle = self.status.lock().map(|s| s.idle).unwrap_or(true);
+        let (idle, index) = self.status.lock().map(|s| (s.idle, s.index)).unwrap_or((true, -1));
+        if let Ok(mut q) = self.queue.lock() {
+            if idle || index < 0 {
+                q.push(track.clone());
+            } else {
+                let at = (index as usize + 1).min(q.len());
+                q.insert(at, track.clone());
+            }
+        }
         self.send(json!(["loadfile", format!("https://www.youtube.com/watch?v={}", track.id), if idle { "append-play" } else { "insert-next" }]));
         if !idle {
             self.send(json!(["playlist-next", "force"]));
@@ -135,6 +162,30 @@ impl Player {
 
     pub fn pause(&self) {
         self.send(json!(["set_property", "pause", true]));
+    }
+
+    /// The track after the one playing, if there is one: (playlist position, track).
+    pub fn up_next(&self) -> Option<(usize, Track)> {
+        let index = self.status.lock().ok()?.index;
+        if index < 0 {
+            return None;
+        }
+        let at = index as usize + 1;
+        self.queue.lock().ok()?.get(at).cloned().map(|t| (at, t))
+    }
+
+    /// Swap a fetched-ahead link into the playlist in place of the slow YouTube page link, if that
+    /// slot still holds the same song and it's still up next.
+    pub fn swap_in(&self, at: usize, id: &str, url: &str, title: &str, artist: &str) {
+        let still_next = self.up_next().is_some_and(|(i, t)| i == at && t.id == id);
+        if !still_next {
+            return;
+        }
+        if let Ok(mut r) = self.ready.lock() {
+            r.insert(url.to_string(), (id.to_string(), artist.to_string()));
+        }
+        self.send(json!({ "name": "loadfile", "url": url, "flags": "insert-at", "index": at, "options": { "force-media-title": title } }));
+        self.send(json!(["playlist-remove", at + 1]));
     }
 
     pub fn toggle_pause(&self) {
@@ -187,17 +238,35 @@ fn ytdl_options(cookie_source: Option<&str>) -> String {
     parts.join(",")
 }
 
-fn apply_event(status: &Arc<Mutex<Status>>, v: &Value) {
+fn apply_event(status: &Arc<Mutex<Status>>, ready: &Arc<Mutex<HashMap<String, (String, String)>>>, v: &Value) {
     if v["event"] != "property-change" {
         return;
     }
     let Ok(mut s) = status.lock() else { return };
     match v["name"].as_str() {
         Some("media-title") => s.title = v["data"].as_str().unwrap_or("").to_string(),
-        Some("metadata") => s.artist = crate::logic::artist_from(&v["data"]),
+        Some("metadata") => {
+            // A fetched-ahead link has no tags; keep the artist that came with it.
+            let found = crate::logic::artist_from(&v["data"]);
+            let fetched = ready.lock().map(|r| r.contains_key(&s.path) || r.contains_key(&format!("file://{}", s.path))).unwrap_or(false);
+            if !found.is_empty() || !fetched {
+                s.artist = found;
+            }
+        }
         Some("time-pos") => s.pos = v["data"].as_f64().unwrap_or(0.0),
         Some("duration") => s.dur = v["data"].as_f64().unwrap_or(0.0),
-        Some("path") => s.id = crate::logic::video_id(v["data"].as_str().unwrap_or("")),
+        Some("path") => {
+            s.path = v["data"].as_str().unwrap_or("").to_string();
+            let found = ready.lock().ok().and_then(|r| r.get(&s.path).or_else(|| r.get(&format!("file://{}", s.path))).cloned());
+            match found {
+                Some((id, artist)) => {
+                    s.id = id;
+                    s.artist = artist;
+                }
+                None => s.id = crate::logic::video_id(&s.path),
+            }
+        }
+        Some("playlist-pos") => s.index = v["data"].as_i64().unwrap_or(-1),
         Some("pause") => s.paused = v["data"].as_bool().unwrap_or(false),
         Some("idle-active") => s.idle = v["data"].as_bool().unwrap_or(false),
         _ => {}

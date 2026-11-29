@@ -2,6 +2,8 @@
 
 ## 0.1.0-alpha.1 — first public release (2026-11-28)
 
+- Faster song changes: while a song plays, Sidechain fetches the next song's audio link in the background, so Next and the automatic change start right away. Shuffling now happens in Sidechain, so the first song isn't fetched twice.
+- Top songs in Artist Info play right away.
 - BYPASS on the top rail: hear the track as it was mixed (EQ, effects, speed and ducking off; settings kept), mappable to a MIDI pad. RACK → Reset to clean, with Undo.
 - The rack opens only from the ♪ button by default. Sliding out when you step away is a switch under RACK → Behavior (30 s, 2, 5 or 15 minutes).
 

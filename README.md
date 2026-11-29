@@ -58,7 +58,7 @@ Not on Arch? You need the same pieces: a C toolchain and pkg-config, Rust, mpv, 
 
 ## For developers
 
-`cargo test` runs the tests. Handy switches: `SIDECHAIN_DEMO=1` (made-up music, no account or network), `SIDECHAIN_TAB=liked|playlists|search|info|rear|rack|setup` (open a view), `SIDECHAIN_SNAPSHOT=file.png` (save a picture of the rack and quit), `SIDECHAIN_MONITOR=<output>` (put it on another screen), `SIDECHAIN_DEBUG=1` (print the page's console), `SIDECHAIN_TEST_METER=1`, `SIDECHAIN_MIDI_DEV=<fifo>`, `SIDECHAIN_NO_LOGIN=1`, `SIDECHAIN_AO=null`.
+`cargo test` runs the tests. Handy switches: `SIDECHAIN_DEMO=1` (made-up music, no account or network), `SIDECHAIN_TAB=liked|playlists|search|info|rear|rack|setup` (open a view), `SIDECHAIN_SNAPSHOT=file.png` (save a picture of the rack and quit), `SIDECHAIN_MONITOR=<output>` (put it on another screen), `SIDECHAIN_DEBUG=1` (print the page's console), `SIDECHAIN_TEST_METER=1`, `SIDECHAIN_MIDI_DEV=<fifo>`, `SIDECHAIN_NO_LOGIN=1`, `SIDECHAIN_AO=null`, `SIDECHAIN_RESOLVER=<program>` (stands in for yt-dlp when fetching the next song ahead).
 
 ## Credits
 
