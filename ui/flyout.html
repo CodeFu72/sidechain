@@ -606,9 +606,21 @@ function makeKnob({label, min, max, def, step, big, unit, bipolar, fmt, onChange
   };
   const set = (nv, tell = true) => { nv = Math.max(min, Math.min(max, Math.round(nv/step)*step)); if (nv === v && tell) return; v = nv; show(); if (tell) onChange(v); };
   let startY = 0, startV = 0, raw = 0;
-  k.addEventListener("pointerdown", e => { if (e.button !== 0) return; k.setPointerCapture(e.pointerId); startY = e.clientY; startV = v; raw = v; k.focus(); });
+  k.addEventListener("pointerdown", e => { if (e.button !== 0) return; k.setPointerCapture(e.pointerId); startY = e.clientY; startV = v; raw = v; k._aimAt = performance.now() - 150; k.focus(); });
   k.addEventListener("pointermove", e => { if (!k.hasPointerCapture(e.pointerId)) return; const span = (max - min) / (e.shiftKey ? 600 : 150); raw = startV + (startY - e.clientY)*span; set(raw); });
-  k.addEventListener("wheel", e => { e.preventDefault(); set(v + (e.deltaY < 0 ? step : -step) * (e.shiftKey ? 1 : (max - min > 40 ? 2 : 1))); }, {passive:false});
+  // Wheel/trackpad: a knob only turns when you moved the pointer onto it after
+  // the last page scroll. A scroll that starts elsewhere, or that stops with a
+  // knob under the pointer, keeps scrolling the rack. Trackpad deltas add up.
+  let acc = 0;
+  k.addEventListener("pointermove", e => { if (e.movementX || e.movementY) k._aimAt = performance.now(); });
+  k.addEventListener("wheel", e => {
+    if (!knobOwnsWheel(k, e)) return;
+    e.preventDefault();
+    acc += e.deltaY;
+    if (Math.abs(acc) < 30) return;
+    const dir = acc < 0 ? 1 : -1; acc = 0;
+    set(v + dir * step * (e.shiftKey ? 1 : (max - min > 40 ? 2 : 1)));
+  }, {passive:false});
   k.addEventListener("dblclick", () => set(def));
   k.addEventListener("keydown", e => {
     const d = {ArrowUp:step, ArrowRight:step, ArrowDown:-step, ArrowLeft:-step, PageUp:step*5, PageDown:-step*5}[e.key];
@@ -618,6 +630,27 @@ function makeKnob({label, min, max, def, step, big, unit, bipolar, fmt, onChange
   if (mid) { k.dataset.mid = mid; if (!mid.startsWith("fx.")) TARGETS[mid] = { label, min, max, apply:x => set(x, true) }; }
   return { el:k, set:(nv) => set(nv, false), get:() => v };
 }
+
+// One wheel gesture = events less than 300 ms apart. Its owner (a knob, or the
+// page for scrolling) is decided by the first event and kept to the end.
+const WHEEL = { last:0, owner:null, scrollEnd:0 };
+function knobOwnsWheel(k, e) {
+  const now = performance.now();
+  if (now - WHEEL.last > 300) {
+    const aimed = k._aimAt > WHEEL.scrollEnd && now - k._aimAt >= 150;
+    WHEEL.owner = aimed ? k : "scroll";
+  }
+  WHEEL.last = now;
+  if (WHEEL.owner === "scroll") WHEEL.scrollEnd = now;
+  return WHEEL.owner === k;
+}
+document.addEventListener("wheel", e => {
+  if (e.target.closest && e.target.closest(".kn")) return;
+  const now = performance.now();
+  if (now - WHEEL.last > 300) WHEEL.owner = "scroll";
+  WHEEL.last = now;
+  if (WHEEL.owner === "scroll") WHEEL.scrollEnd = now;
+}, {capture:true, passive:true});
 
 const BANDS = ["Bass","Low","Lo-Mid","Mid","Hi-Mid","Treble"], RANGE = 12;
 const PRESETS = { Flat:[0,0,0,0,0,0], Bass:[8,5,1,0,0,0], Warm:[4,3,1,0,-1,-2], Vocal:[-2,-1,2,4,3,0], Bright:[-1,0,0,1,4,6], Night:[3,2,0,-1,-3,-5] };
