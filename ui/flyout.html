@@ -154,6 +154,12 @@ body.onair #seek { pointer-events:none; }
 #infobtn .led { width:8px; height:8px; }
 #infostat { display:flex; align-items:center; padding:0 9px; font:600 9.5px/1.25 "Orbitron",sans-serif; letter-spacing:.6px; color:var(--led); text-shadow:var(--glow); min-width:0; }
 #infostat span { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+#infostat.clock { flex-direction:column; align-items:stretch; justify-content:center; gap:5px; }
+#infoprog { display:none; align-items:center; gap:7px; }
+#infostat.clock #infoprog { display:flex; }
+#infoprog .track { flex:1; height:5px; border-radius:3px; background:color-mix(in srgb,var(--led) 14%,#000); box-shadow:inset 0 1px 1px rgba(0,0,0,.8); overflow:hidden; }
+#infofill { display:block; height:100%; width:0; border-radius:3px; background:var(--led); box-shadow:var(--glow); transition:width .3s linear; }
+#infosecs { font:700 8.5px/1 "Orbitron",sans-serif; min-width:5.2em; text-align:right; opacity:.9; }
 #infostat.busy span::after { content:""; animation:dots 1.2s steps(4,end) infinite; display:inline-block; width:1.4em; text-align:left; }
 @keyframes dots { 0% { content:""; } 25% { content:"."; } 50% { content:".."; } 75% { content:"..."; } }
 
@@ -454,7 +460,7 @@ body.remote #l-remote { display:block !important; }
     <div class="stamp"><span class="model">AI-1 ARTIST INFO</span><span class="sub">History · Now · Hits</span></div>
     <div id="inforow">
       <button id="infobtn"><span class="led" id="infoled"></span>ARTIST INFO</button>
-      <div class="lcd" id="infostat"><span id="infotext">Press for the band's story</span></div>
+      <div class="lcd" id="infostat"><span id="infotext">Press for the band's story</span><div id="infoprog"><span class="track"><i id="infofill"></i></span><b id="infosecs"></b></div></div>
     </div>
   </section>
 
@@ -716,7 +722,18 @@ function fill(name, items, thumbs) {
 
 // ---- artist info -----------------------------------------------------------------------------
 let info = null, infoFor = "", infoBusy = false, itab = "history";
+// A Claude lookup's countdown: started by the first step (with the usual time), stopped by the answer.
+let infoClock = 0, infoStart = 0, infoEst = 0, infoWriting = false;
+function infoTick() {
+  const el = (performance.now() - infoStart) / 1000, left = infoEst - el;
+  let f = Math.min(96, el / infoEst * 100);
+  if (infoWriting) f = Math.max(f, 88);
+  $("infofill").style.width = f + "%";
+  $("infosecs").textContent = left > 1.5 ? `~${Math.ceil(left)}s left` : "almost done";
+}
+function stopInfoClock() { clearInterval(infoClock); infoClock = 0; $("infostat").classList.remove("clock"); }
 function status(text, mode) {
+  if (mode !== "busy") stopInfoClock();
   $("infotext").textContent = text;
   $("infostat").classList.toggle("busy", mode === "busy");
   $("infoled").className = "led" + (mode === "busy" ? " on" : mode === "ok" ? " green on" : mode === "err" ? " red on" : "");
@@ -1468,6 +1485,12 @@ window.sidechain = {
       }[r.why] || `No YouTube Music login found in ${name}. Sign in at music.youtube.com there, close the browser, and try again.`;
       sstat(why, "err");
     }
+  },
+  infostep(s) {
+    if (!infoBusy) return;
+    if (s.est) { infoEst = Math.max(5, s.est); infoStart = performance.now(); infoWriting = false; clearInterval(infoClock); infoClock = setInterval(infoTick, 250); $("infostat").classList.add("clock"); infoTick(); }
+    if (/^Writing/.test(s.text)) { infoWriting = true; infoTick(); }
+    status(s.text, "busy");
   },
   info(a) {
     infoBusy = false;

@@ -629,6 +629,7 @@ fn activate(app: &gtk4::Application, summon: Rc<Cell<bool>>) {
                     started.set(true);
                     tick_player.play_next(&t);
                 }
+                Msg::InfoStep(step) => call(&tick_web, "infostep", &[step]),
                 Msg::Info(answer) => {
                     let shown = match answer {
                         Ok(a) => a,

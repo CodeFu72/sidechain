@@ -15,6 +15,8 @@ pub enum Msg {
     PlayNow(Vec<Track>),
     PlayNext(Track),
     Info(Result<serde_json::Value, String>),
+    /// A step of a Claude lookup in progress: {"text"} and, on the first one, {"est"} seconds.
+    InfoStep(serde_json::Value),
     LoginOk(String, Vec<Track>),
     LoginFailed(String, String),
     Stations(Vec<crate::logic::Station>),

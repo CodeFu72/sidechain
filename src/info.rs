@@ -49,11 +49,11 @@ fn prompt(artist: &str, song: &str) -> String {
 pub fn lookup(tx: &Sender<Msg>, artist: String, song: String, fresh: bool, cookies: Option<String>) {
     let tx = tx.clone();
     std::thread::spawn(move || {
-        let _ = tx.send(Msg::Info(find(&artist, &song, fresh, cookies.as_deref())));
+        let _ = tx.send(Msg::Info(find(&tx, &artist, &song, fresh, cookies.as_deref())));
     });
 }
 
-fn find(artist: &str, song: &str, fresh: bool, cookies: Option<&str>) -> Result<serde_json::Value, String> {
+fn find(tx: &Sender<Msg>, artist: &str, song: &str, fresh: bool, cookies: Option<&str>) -> Result<serde_json::Value, String> {
     let artist = crate::logic::clean_name(artist);
     let song = crate::logic::clean_name(song);
     if artist.is_empty() {
@@ -80,24 +80,36 @@ fn find(artist: &str, song: &str, fresh: bool, cookies: Option<&str>) -> Result<
     }
     let dir = work_dir();
     crate::store::private_dir(&dir);
+    let times = recent_times();
+    let _ = tx.send(Msg::InfoStep(serde_json::json!({ "text": format!("Asking Claude about {artist}"), "est": crate::logic::info_estimate(&times) })));
     // Run in a scratch folder so no project notes are loaded, with web search as the only tool.
     let mut child = Command::new("claude")
         .current_dir(&dir)
         .args(["-p", &prompt(&artist, &song), "--model", "sonnet", "--tools", "WebSearch", "--allowedTools", "WebSearch"])
-        .args(["--output-format", "json", "--json-schema", SCHEMA, "--no-session-persistence", "--strict-mcp-config"])
+        .args(["--output-format", "stream-json", "--verbose", "--json-schema", SCHEMA, "--no-session-persistence", "--strict-mcp-config"])
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::null())
         .process_group(0) // so a timeout stops everything it started
         .spawn()
         .map_err(|_| "Couldn't start Claude Code.".to_string())?;
-    // Read the answer while Claude works, so a long answer can never fill the pipe and stall it.
-    let mut out = child.stdout.take().ok_or("Couldn't read Claude Code's answer.")?;
+    // Read Claude's steps as they happen (shown as progress), keeping the final result line. Reading
+    // all along also means a long answer can never fill the pipe and stall it.
+    let out = child.stdout.take().ok_or("Couldn't read Claude Code's answer.")?;
+    let steps = tx.clone();
     let reader = std::thread::spawn(move || {
-        use std::io::Read;
-        let mut text = String::new();
-        let _ = out.by_ref().take(4 << 20).read_to_string(&mut text);
-        text
+        use std::io::{BufRead, Read};
+        let mut result = String::new();
+        let mut searches = (0, 0);
+        for line in std::io::BufReader::new(out.take(8 << 20)).lines().map_while(Result::ok) {
+            let Ok(v) = serde_json::from_str::<serde_json::Value>(&line) else { continue };
+            if v["type"] == "result" {
+                result = line;
+            } else if let Some(text) = crate::logic::info_step(&v, &mut searches) {
+                let _ = steps.send(Msg::InfoStep(serde_json::json!({ "text": text })));
+            }
+        }
+        result
     });
     let started = std::time::Instant::now();
     loop {
@@ -115,11 +127,25 @@ fn find(artist: &str, song: &str, fresh: bool, cookies: Option<&str>) -> Result<
     }
     let text = reader.join().unwrap_or_default();
     let answer = crate::logic::parse_info(&text)?;
+    remember_time(times, started.elapsed().as_secs_f64());
     let mut saved = answer.clone();
     saved["looked_up"] = serde_json::json!(today());
     saved["via"] = serde_json::json!("Claude");
     save_note(&file, &saved);
     Ok(saved)
+}
+
+/// How long the last few Claude lookups took, for the countdown.
+fn times_file() -> PathBuf {
+    home().join(".cache/sidechain/info-times.json")
+}
+fn recent_times() -> Vec<f64> {
+    std::fs::read_to_string(times_file()).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default()
+}
+fn remember_time(mut times: Vec<f64>, secs: f64) {
+    times.push((secs * 10.0).round() / 10.0);
+    let keep = times.len().saturating_sub(9);
+    crate::store::write_private(&times_file(), &serde_json::json!(times[keep..]).to_string());
 }
 
 fn with_cached(mut v: serde_json::Value) -> serde_json::Value {

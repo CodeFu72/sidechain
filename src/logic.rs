@@ -472,6 +472,49 @@ pub fn parse_info(reply: &str) -> Result<serde_json::Value, String> {
     Ok(a)
 }
 
+/// What Claude is doing right now, read from one line of `--output-format stream-json`, for the
+/// Artist Info display. `searches` counts (asked, answered). None when the line isn't a new step.
+pub fn info_step(line: &serde_json::Value, searches: &mut (u32, u32)) -> Option<String> {
+    let content = line["message"]["content"].as_array()?;
+    match line["type"].as_str()? {
+        "assistant" => {
+            let mut step = None;
+            for c in content {
+                match (c["type"].as_str(), c["name"].as_str()) {
+                    (Some("tool_use"), Some("WebSearch")) => {
+                        searches.0 += 1;
+                        let q: String = c["input"]["query"].as_str().unwrap_or("").chars().filter(|ch| !ch.is_control()).take(60).collect();
+                        step = Some(if q.is_empty() { "Searching the web".to_string() } else { format!("Searching: {q}") });
+                    }
+                    (Some("tool_use"), Some("StructuredOutput")) => step = Some("Writing the notes".to_string()),
+                    (Some("thinking"), _) | (Some("text"), _) if searches.1 > 0 && step.is_none() => step = Some("Putting it together".to_string()),
+                    _ => {}
+                }
+            }
+            step
+        }
+        "user" => {
+            let answered = content.iter().filter(|c| c["type"] == "tool_result" && c["content"].as_str().is_some_and(|t| t.starts_with("Web search results"))).count() as u32;
+            if answered == 0 {
+                return None;
+            }
+            searches.1 += answered;
+            Some(format!("Reading results · {} of {}", searches.1, searches.0.max(searches.1)))
+        }
+        _ => None,
+    }
+}
+
+/// How long a Claude lookup usually takes here: the median of the recent ones, or 32 s at first.
+pub fn info_estimate(recent: &[f64]) -> f64 {
+    let mut v: Vec<f64> = recent.iter().copied().filter(|s| s.is_finite() && *s > 3.0 && *s < 200.0).collect();
+    if v.is_empty() {
+        return 32.0;
+    }
+    v.sort_by(|a, b| a.total_cmp(b));
+    v[v.len() / 2].round()
+}
+
 /// `key = "#RRGGBB"` from a theme's colors.toml.
 pub fn toml_color(text: &str, key: &str) -> Option<String> {
     text.lines().find_map(|l| {
@@ -664,6 +707,27 @@ mod tests {
         let s = serde_json::json!({"level": {"smooth": 100, "target": -99}});
         let p = fx_part("level", &s).unwrap();
         assert!(p.contains("g=41:") && p.contains("r=0.0631"), "{p}");
+    }
+
+    #[test]
+    fn info_steps_follow_claude() {
+        let mut n = (0, 0);
+        let ask = serde_json::json!({"type":"assistant","message":{"content":[{"type":"tool_use","name":"WebSearch","input":{"query":"Fleetwood Mac 2026 news"}}]}});
+        assert_eq!(info_step(&ask, &mut n).as_deref(), Some("Searching: Fleetwood Mac 2026 news"));
+        info_step(&ask, &mut n);
+        assert_eq!(n, (2, 0));
+        let think = serde_json::json!({"type":"assistant","message":{"content":[{"type":"thinking","thinking":""}]}});
+        assert_eq!(info_step(&think, &mut n), None, "no results yet");
+        let got = serde_json::json!({"type":"user","message":{"content":[{"type":"tool_result","content":"Web search results for query: x"}]}});
+        assert_eq!(info_step(&got, &mut n).as_deref(), Some("Reading results · 1 of 2"));
+        assert_eq!(info_step(&think, &mut n).as_deref(), Some("Putting it together"));
+        let write = serde_json::json!({"type":"assistant","message":{"content":[{"type":"tool_use","name":"StructuredOutput","input":{}}]}});
+        assert_eq!(info_step(&write, &mut n).as_deref(), Some("Writing the notes"));
+        let done = serde_json::json!({"type":"user","message":{"content":[{"type":"tool_result","content":"Structured output provided successfully"}]}});
+        assert_eq!(info_step(&done, &mut n), None);
+        assert_eq!(info_step(&serde_json::json!({"type":"result"}), &mut n), None);
+        assert_eq!(info_estimate(&[]), 32.0);
+        assert_eq!(info_estimate(&[30.7, 41.0, 28.2, 1.0, 900.0]), 31.0);
     }
 
     #[test]
