@@ -16,6 +16,7 @@ Built for [Omarchy](https://omarchy.org) (Arch Linux + Hyprland); it uses Hyprla
 - **MX-6** — volume and a six-band EQ. Knobs: drag up/down (Shift = fine), scroll, arrow keys, double-click to reset.
 - **FX-7** — Leveler (same loudness for every song and station, with an up/down meter), Reverb, Echo, Compressor, Tape / Lo-fi, Stereo Width, Speed (Slowed + Reverb or Nightcore, pitch follows like a record) and Ducking.
 - **LYR-1** — lyrics that scroll in time with the song, from [LRCLIB](https://lrclib.net) (free, no account), with SYNC buttons to nudge them earlier or later. Plain lyrics when only those exist, and on radio.
+- **Q-8 Up Next** — the queue: click a song to play it now, NEXT to play it after this one, ✕ to take it out, drag ⋮⋮ to reorder, and START RADIO to fill it with songs like the one playing (YouTube Music's own mix).
 - **VU-2** — an analog VU needle with a peak light, and an 8-band spectrum.
 - **AI-1 Artist Info** — the band's history, where they are now, top songs (click one to play it right away; your queue carries on after) and sources. Uses [Claude Code](https://claude.com/claude-code) with web search if you have it, otherwise free Wikipedia + MusicBrainz facts. Every answer is saved as a Markdown note and only looked up again when you press ↻.
 - **LIB-3** — your Liked songs, playlists and search, plus **Radio**: thousands of internet radio stations from [Radio Browser](https://www.radio-browser.info), a free community directory. Search by name, genre or city, browse the most played, and star your own.

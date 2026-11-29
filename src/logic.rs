@@ -505,6 +505,50 @@ pub fn info_step(line: &serde_json::Value, searches: &mut (u32, u32)) -> Option<
     }
 }
 
+// ---- Q-8 Up Next: changes to the songs after the one playing ------------------------------------------
+// Only songs after `index` (the one playing) can be moved or removed, so what's playing never shifts.
+
+/// Move upcoming song `from` to position `to` (both after the playing one).
+pub fn queue_move(tracks: &mut Vec<Track>, index: Option<usize>, from: usize, to: usize) -> bool {
+    let first = index.map_or(0, |i| i + 1);
+    if from < first || to < first || from >= tracks.len() || to >= tracks.len() || from == to {
+        return false;
+    }
+    let t = tracks.remove(from);
+    tracks.insert(to, t);
+    true
+}
+
+/// Take upcoming song `i` out of the queue.
+pub fn queue_remove(tracks: &mut Vec<Track>, index: Option<usize>, i: usize) -> bool {
+    if i < index.map_or(0, |i| i + 1) || i >= tracks.len() {
+        return false;
+    }
+    tracks.remove(i);
+    true
+}
+
+/// Start radio: everything after the playing song becomes the mix (without the playing song
+/// itself and without repeats). Returns how many songs were added.
+pub fn queue_radio(tracks: &mut Vec<Track>, index: Option<usize>, mix: Vec<Track>) -> usize {
+    let keep = index.map_or(0, |i| i + 1).min(tracks.len());
+    tracks.truncate(keep);
+    let mut seen: std::collections::HashSet<String> = tracks.iter().map(|t| t.id.clone()).collect();
+    let before = tracks.len();
+    for t in mix {
+        if t.stream.is_none() && seen.insert(t.id.clone()) {
+            tracks.push(t);
+        }
+    }
+    tracks.len() - before
+}
+
+/// YouTube Music's radio (a mix of related songs) for one song.
+pub fn radio_url(id: &str) -> Option<String> {
+    let ok = !id.is_empty() && id.len() <= 20 && id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_');
+    ok.then(|| format!("https://music.youtube.com/watch?v={id}&list=RDAMVM{id}"))
+}
+
 // ---- LYR-1 lyrics ---------------------------------------------------------------------------------
 
 /// Time-stamped lines from an LRC file (`[01:23.45] words`), sorted. A line with several stamps
@@ -833,6 +877,24 @@ mod tests {
         let s = serde_json::json!({"level": {"smooth": 100, "target": -99}});
         let p = fx_part("level", &s).unwrap();
         assert!(p.contains("g=41:") && p.contains("r=0.0631"), "{p}");
+    }
+
+    #[test]
+    fn up_next_only_touches_what_comes_after() {
+        let t = |id: &str| Track { id: id.into(), title: id.to_uppercase(), stream: None };
+        let ids = |v: &Vec<Track>| v.iter().map(|x| x.id.as_str()).collect::<Vec<_>>().join("");
+        let mut q = vec![t("a"), t("b"), t("c"), t("d"), t("e")];
+        assert!(!queue_move(&mut q, Some(1), 1, 3), "the playing song stays put");
+        assert!(!queue_move(&mut q, Some(1), 3, 0), "nothing moves before it");
+        assert!(queue_move(&mut q, Some(1), 4, 2));
+        assert_eq!(ids(&q), "abecd");
+        assert!(!queue_remove(&mut q, Some(1), 1));
+        assert!(queue_remove(&mut q, Some(1), 3));
+        assert_eq!(ids(&q), "abed");
+        let added = queue_radio(&mut q, Some(1), vec![t("b"), t("x"), t("a"), t("y"), t("x")]);
+        assert_eq!((ids(&q), added), ("abxy".to_string(), 2));
+        assert_eq!(radio_url("qeMFqkcPYcg").unwrap(), "https://music.youtube.com/watch?v=qeMFqkcPYcg&list=RDAMVMqeMFqkcPYcg");
+        assert!(radio_url("x&list=evil").is_none());
     }
 
     #[test]

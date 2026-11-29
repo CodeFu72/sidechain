@@ -368,6 +368,67 @@ impl Player {
         self.shared.load(at);
     }
 
+    /// Q-8 Up Next: what's playing and the songs after it (at most `limit` of them).
+    pub fn queue_view(&self, limit: usize) -> Value {
+        let Ok(q) = self.shared.queue.lock() else { return Value::Null };
+        let first = q.index.map_or(0, |i| i + 1);
+        let live = q.index.and_then(|i| q.tracks.get(i)).is_some_and(|t| t.stream.is_some());
+        let upcoming: Vec<Value> = q.tracks.iter().enumerate().skip(first).take(limit)
+            .map(|(i, t)| json!({ "i": i, "id": t.id, "title": t.title })).collect();
+        json!({ "gen": q.generation, "index": q.index, "live": live, "upcoming": upcoming, "more": q.tracks.len().saturating_sub(first + limit) })
+    }
+
+    /// The queue's change counter (moves, removals, a new song), so Q-8 redraws only when needed.
+    pub fn queue_gen(&self) -> u64 {
+        self.shared.queue.lock().map(|q| q.generation).unwrap_or(0)
+    }
+
+    /// Apply an Up Next change; on success the next song's link is fetched afresh.
+    fn change_queue(&self, f: impl FnOnce(&mut Vec<Track>, Option<usize>) -> bool) -> bool {
+        let changed = {
+            let Ok(mut q) = self.shared.queue.lock() else { return false };
+            let index = q.index;
+            let changed = f(&mut q.tracks, index);
+            if changed {
+                q.generation += 1;
+            }
+            changed
+        };
+        if changed {
+            self.shared.fetch_ahead_later();
+        }
+        changed
+    }
+    pub fn queue_move(&self, from: usize, to: usize) -> bool {
+        self.change_queue(|t, i| crate::logic::queue_move(t, i, from, to))
+    }
+    pub fn queue_remove(&self, at: usize) -> bool {
+        self.change_queue(|t, i| crate::logic::queue_remove(t, i, at))
+    }
+    /// Play upcoming song `at` next, right after the one playing.
+    pub fn queue_next(&self, at: usize) -> bool {
+        self.change_queue(|t, i| crate::logic::queue_move(t, i, at, i.map_or(0, |i| i + 1)))
+    }
+    /// Jump straight to upcoming song `at`.
+    pub fn queue_jump(&self, at: usize) {
+        let ok = self.shared.queue.lock().map(|q| at < q.tracks.len() && q.index.is_none_or(|i| at > i)).unwrap_or(false);
+        if ok {
+            self.shared.errors.store(0, Ordering::Relaxed);
+            self.shared.load(at);
+        }
+    }
+    /// Start radio from the playing song: the mix replaces everything after it.
+    pub fn queue_radio(&self, mix: Vec<Track>) -> usize {
+        let mut added = 0;
+        self.change_queue(|t, i| { added = crate::logic::queue_radio(t, i, mix); added > 0 });
+        added
+    }
+    /// The playing song's YouTube id (none for radio).
+    pub fn current_song_id(&self) -> Option<String> {
+        let q = self.shared.queue.lock().ok()?;
+        q.index.and_then(|i| q.tracks.get(i)).filter(|t| t.stream.is_none()).map(|t| t.id.clone())
+    }
+
     /// Use a newly connected login for everything played from here on.
     pub fn set_login(&self, cookie_source: &str) {
         if let Ok(mut c) = self.shared.cookies.lock() {

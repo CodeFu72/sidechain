@@ -142,6 +142,27 @@ body.onair #seek { pointer-events:none; }
 #presets button.on::before { background:var(--led); box-shadow:var(--glow); }
 #presets button:active { transform:translateY(1px); }
 
+/* ---- Q-8 Up Next ---------------------------------------------------------------------------------- */
+.upnext { --face:linear-gradient(180deg,#25324a,#1a253b 60%,#131b2d); }
+.upnext .stamp { color:#dfe7ff; }
+#qrow { display:grid; grid-template-columns:1fr auto; gap:8px; align-items:stretch; }
+#qlist { height:150px; overflow-y:auto; padding:4px; scrollbar-width:thin; scrollbar-color:color-mix(in srgb,var(--led) 45%,#222) transparent; font-family:"Space Grotesk",sans-serif; }
+#qlist .qr { display:flex; align-items:center; gap:7px; padding:4px 5px; border-radius:3px; font-size:12px; cursor:pointer; position:relative; }
+#qlist .qr:hover { background:color-mix(in srgb,var(--led) 13%,transparent); }
+#qlist .qr .n { font:700 8.5px/1 "Orbitron",sans-serif; color:var(--led); text-shadow:var(--glow); width:16px; flex:none; text-align:right; }
+#qlist .qr .t { flex:1; min-width:0; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+#qlist .qr .grip { cursor:grab; opacity:.35; font-size:11px; padding:0 2px; touch-action:none; flex:none; }
+#qlist .qr:hover .grip { opacity:.8; }
+#qlist .qr .b { all:unset; cursor:pointer; flex:none; font:800 7px/1 "Orbitron",sans-serif; letter-spacing:.6px; padding:4px 5px; border-radius:3px; color:var(--led); display:none; background:rgba(255,255,255,.06); }
+#qlist .qr:hover .b { display:inline-block; opacity:.9; }
+#qlist .qr .b:hover { background:color-mix(in srgb,var(--led) 25%,transparent); opacity:1; }
+#qlist .qr.drag { opacity:.9; background:color-mix(in srgb,var(--led) 22%,#000); box-shadow:0 4px 14px rgba(0,0,0,.7); z-index:2; cursor:grabbing; }
+#qlist .qr.slot { box-shadow:inset 0 2px 0 var(--led); }
+#qlist .more { font-size:10.5px; opacity:.5; text-align:center; padding:6px; }
+#qlist .qmsg { height:100%; display:grid; place-items:center; text-align:center; padding:0 14px; font:600 9.5px/1.45 "Orbitron",sans-serif; letter-spacing:.7px; color:var(--led); text-shadow:var(--glow); }
+#qacts { display:flex; flex-direction:column; justify-content:center; gap:6px; width:64px; }
+#qacts .hw { height:40px; font:800 7.5px/1.3 "Orbitron",sans-serif; letter-spacing:.8px; text-align:center; }
+
 /* ---- LYR-1 lyrics ------------------------------------------------------------------------------ */
 .lyrics { --face:linear-gradient(180deg,#1f4a52,#143840 60%,#0e2a30); }
 .lyrics .stamp { color:#d6f3ef; }
@@ -495,6 +516,14 @@ body.remote #l-remote { display:block !important; }
     </div>
   </section>
 
+  <section class="unit upnext brushed" data-unit="upnext" aria-label="Up next">
+    <div class="stamp"><span class="model">Q-8 · UP NEXT</span><span class="sub" id="qsub">The queue</span></div>
+    <div id="qrow">
+      <div class="lcd" id="qlist"><div class="qmsg">Songs coming up show here</div></div>
+      <div id="qacts"><button class="hw" id="qradio" title="Replace what's up next with songs like the one playing">START<br>RADIO</button></div>
+    </div>
+  </section>
+
   <section class="unit library brushed" data-unit="library" aria-label="Your music">
     <div class="stamp"><span class="model">LIB-3</span><span class="sub" id="libsub">Your Music</span></div>
     <nav id="tabs"><button class="hw" data-t="liked"><span class="led"></span>Liked</button><button class="hw" data-t="playlists"><span class="led"></span>Playlists</button><button class="hw" data-t="search"><span class="led"></span>Search</button><button class="hw" data-t="radio"><span class="led"></span>Radio</button></nav>
@@ -825,6 +854,65 @@ function drawInfo() {
     box.append(el("div", "fine", `Looked up ${via}${info.looked_up ? " on " + info.looked_up : ""}. Facts can be wrong; the sources have the details.`));
   }
 }
+
+// ---- Q-8: Up Next --------------------------------------------------------------------------------
+// Rows carry the song's place in the whole queue (i); Sidechain checks every change against it.
+let qView = null;
+function qMsg(text) { const box = $("qlist"); box.textContent = ""; box.append(el("div", "qmsg", text)); }
+function drawQueue() {
+  const v = qView, box = $("qlist");
+  $("qradio").disabled = !v || v.remote || v.live;
+  if (!v) return qMsg("Songs coming up show here");
+  if (v.remote) { $("qsub").textContent = "The queue"; return qMsg("Up Next follows Sidechain's own player, not Remote mode"); }
+  if (v.live) { $("qsub").textContent = "Live radio"; return qMsg("Live radio has no queue. Pick songs in LIB-3 to build one"); }
+  const n = v.upcoming.length + (v.more || 0);
+  $("qsub").textContent = n ? `${n} song${n === 1 ? "" : "s"} up next` : "Nothing up next";
+  if (!v.upcoming.length) return qMsg("Nothing up next. START RADIO adds songs like this one");
+  const keep = box.scrollTop; box.textContent = "";
+  v.upcoming.forEach((t, k) => {
+    const r = el("div", "qr"); r.dataset.i = t.i; r.title = `${t.title}\nClick to play now`;
+    const grip = el("span", "grip", "⋮⋮"); grip.title = "Drag to move";
+    const nx = el("button", "b", "NEXT"); nx.title = "Play this next";
+    const rm = el("button", "b", "✕"); rm.title = "Take it out of the queue";
+    r.append(grip, el("span", "n", String(k + 1)), el("span", "t", t.title));
+    if (k > 0) r.append(nx);
+    r.append(rm);
+    r.onclick = e => { if (e.target === grip || e.target.classList.contains("b")) return; send({cmd:"q_jump", i:t.i}); };
+    nx.onclick = () => send({cmd:"q_next", i:t.i});
+    rm.onclick = () => { r.remove(); send({cmd:"q_remove", i:t.i}); };
+    grip.addEventListener("pointerdown", e => qDrag(e, r));
+    box.append(r);
+  });
+  if (v.more) box.append(el("div", "more", `+ ${v.more} more`));
+  box.scrollTop = keep;
+}
+// Drag by the grip: the row follows the pointer, a line shows where it will land.
+function qDrag(e, row) {
+  e.preventDefault(); e.stopPropagation();
+  const box = $("qlist"), rows = [...box.querySelectorAll(".qr")], from = rows.indexOf(row), y0 = e.clientY;
+  let to = from;
+  row.setPointerCapture(e.pointerId); row.classList.add("drag");
+  const move = ev => {
+    row.style.transform = `translateY(${ev.clientY - y0}px)`;
+    const y = ev.clientY; to = rows.length - 1;
+    for (let k = 0; k < rows.length; k++) { const b = rows[k].getBoundingClientRect(); if (y < b.top + b.height / 2) { to = k > from ? k - 1 : k; break; } }
+    rows.forEach((r, k) => r.classList.toggle("slot", r !== row && k === (to >= from ? to + 1 : to)));
+    const b = box.getBoundingClientRect(); if (y < b.top + 16) box.scrollTop -= 6; else if (y > b.bottom - 16) box.scrollTop += 6;
+  };
+  const up = () => {
+    row.removeEventListener("pointermove", move); row.removeEventListener("pointerup", up); row.removeEventListener("pointercancel", up);
+    row.classList.remove("drag"); row.style.transform = ""; rows.forEach(r => r.classList.remove("slot"));
+    if (to !== from) {
+      const a = Number(rows[from].dataset.i), b = Number(rows[to].dataset.i);
+      // Show the new order right away; Sidechain's own copy follows a moment later.
+      const base = qView.upcoming[0].i, t = qView.upcoming.splice(from, 1)[0]; qView.upcoming.splice(to, 0, t);
+      qView.upcoming.forEach((u, k) => u.i = base + k);
+      drawQueue(); send({cmd:"q_move", i:a, to:b});
+    }
+  };
+  row.addEventListener("pointermove", move); row.addEventListener("pointerup", up); row.addEventListener("pointercancel", up);
+}
+$("qradio").onclick = () => { send({cmd:"q_radio"}); window.sidechain.note("Finding songs like this one…"); };
 
 // ---- LYR-1: lyrics in time with the song -------------------------------------------------------------
 // Sidechain sends the position about four times a second; between those the display counts on.
@@ -1274,7 +1362,7 @@ const metersShowing = () => !document.querySelector('[data-unit="meters"]').hidd
 const FRONT = [
   {id:"deck", name:"DECK-1", what:"Now playing and transport"}, {id:"mixer", name:"MX-6", what:"Volume and EQ"},
   {id:"fx", name:"FX-7", what:"Effects"}, {id:"meters", name:"VU-2", what:"VU meter and spectrum"},
-  {id:"info", name:"AI-1", what:"Artist Info"}, {id:"lyrics", name:"LYR-1", what:"Lyrics, in time with the song"}, {id:"library", name:"LIB-3", what:"Your music"},
+  {id:"info", name:"AI-1", what:"Artist Info"}, {id:"lyrics", name:"LYR-1", what:"Lyrics, in time with the song"}, {id:"upnext", name:"Q-8", what:"Up Next: the queue"}, {id:"library", name:"LIB-3", what:"Your music"},
 ];
 const FACES = { "":["", "Factory"], graphite:["linear-gradient(180deg,#3a3d44,#26282d)", "dark"], silver:["linear-gradient(180deg,#c6c9cf,#959aa1)", "light"],
   oxblood:["linear-gradient(180deg,#6b1f27,#3d1015)", "dark"], midnight:["linear-gradient(180deg,#26313c,#151c24)", "dark"], forest:["linear-gradient(180deg,#2c4a36,#16271c)", "dark"],
@@ -1290,6 +1378,7 @@ function applyRack() {
     if (c && c[0]) { n.classList.add("fc", c[1]); n.style.setProperty("--fc", c[0]); } else n.style.removeProperty("--fc");
   });
   send({cmd:"meters", on:metersShowing()});
+  send({cmd:"queue_on", on:!document.querySelector('[data-unit="upnext"]').hidden});
   lyCheck();
 }
 // The saved order, with units added since (like LYR-1) placed after the unit they follow in FRONT.
@@ -1585,6 +1674,7 @@ window.sidechain = {
       sstat(why, "err");
     }
   },
+  queue(v) { qView = v; drawQueue(); },
   lyrics(v) {
     if (v.key !== lyKey) return; // an answer for a song that's already gone
     lyData = v; lyDraw();

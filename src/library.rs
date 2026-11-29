@@ -17,6 +17,8 @@ pub enum Msg {
     Info(Result<serde_json::Value, String>),
     /// A step of a Claude lookup in progress: {"text"} and, on the first one, {"est"} seconds.
     InfoStep(serde_json::Value),
+    /// Q-8's Start radio: the mix for the playing song.
+    RadioMix(Vec<Track>),
     /// LYR-1's lyrics for the song named by "key".
     Lyrics(serde_json::Value),
     LoginOk(String, Vec<Track>),
@@ -108,6 +110,14 @@ pub fn play_song(tx: &Sender<Msg>, cookies: Option<String>, query: String) {
     spawn(tx, move || {
         let found = list(&search_url(&query), "1", cookies.as_deref())?;
         found.into_iter().next().map(Msg::PlayNext).ok_or_else(|| "couldn't find that song".to_string())
+    });
+}
+
+/// Q-8's Start radio: YouTube Music's mix of songs like this one.
+pub fn start_radio(tx: &Sender<Msg>, cookies: Option<String>, id: String) {
+    spawn(tx, move || {
+        let url = crate::logic::radio_url(&id).ok_or_else(|| "no song to start radio from".to_string())?;
+        list(&url, "50", cookies.as_deref()).map(Msg::RadioMix)
     });
 }
 

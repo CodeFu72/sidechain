@@ -243,6 +243,9 @@ fn activate(app: &gtk4::Application, summon: Rc<Cell<bool>>) {
     let started_now = Rc::new(Cell::new(false));
     let gain = Rc::new(Cell::new(1.0f64)); // the duck's current level, 1 = full volume
     let meters_on = Rc::new(Cell::new(false));
+    // Q-8 Up Next: shown in the rack, and the queue version it last drew (MAX = draw again).
+    let queue_on = Rc::new(Cell::new(false));
+    let queue_drawn = Rc::new(Cell::new(u64::MAX));
     let midi_in = midi::watch();
 
     let manager = webkit6::UserContentManager::new();
@@ -264,6 +267,7 @@ fn activate(app: &gtk4::Application, summon: Rc<Cell<bool>>) {
     {
         let gain = gain.clone();
         let mtr = meters_on.clone();
+        let (qon, qdrawn) = (queue_on.clone(), queue_drawn.clone());
         let vs = vis.clone();
         let begun = started_now.clone();
         let (a, p, st, l, pl, res, t, c, ty, w, r) = (app.clone(), player.clone(), settings.clone(), liked.clone(), playlists.clone(), results.clone(), tx.clone(), cookies.clone(), typing.clone(), web.clone(), remote.clone());
@@ -334,6 +338,23 @@ fn activate(app: &gtk4::Application, summon: Rc<Cell<bool>>) {
                     store::save(&set);
                 }
                 "meters" => mtr.set(m["on"].as_bool().unwrap_or(false)),
+                // ---- Q-8 Up Next ----
+                "queue_on" => { qon.set(m["on"].as_bool().unwrap_or(false)); qdrawn.set(u64::MAX); }
+                "q_move" | "q_remove" | "q_next" | "q_jump" if !remote_mode => {
+                    let at = |k: &str| m[k].as_u64().map(|v| v as usize);
+                    match (m["cmd"].as_str().unwrap_or(""), at("i"), at("to")) {
+                        ("q_move", Some(i), Some(to)) => { p.queue_move(i, to); }
+                        ("q_remove", Some(i), _) => { p.queue_remove(i); }
+                        ("q_next", Some(i), _) => { p.queue_next(i); }
+                        ("q_jump", Some(i), _) => p.queue_jump(i),
+                        _ => {}
+                    }
+                    qdrawn.set(u64::MAX);
+                }
+                "q_radio" if !remote_mode => match p.current_song_id() {
+                    Some(id) => library::start_radio(&t, cookies_now(), id),
+                    None => call(&w, "note", &[serde_json::json!("Start radio works from a YouTube Music song.")]),
+                },
                 "bypass" => {
                     let mut set = st.borrow_mut();
                     set.bypass = m["on"].as_bool().unwrap_or(false);
@@ -584,6 +605,7 @@ fn activate(app: &gtk4::Application, summon: Rc<Cell<bool>>) {
     let (tick_duck, tick_gain) = (ducker.clone(), gain.clone());
     let tick_fullscreen = hypr::watch();
     let tick_midi = midi_in.clone();
+    let (tick_qon, tick_qdrawn) = (queue_on.clone(), queue_drawn.clone());
     let idle_since: Cell<Option<Instant>> = Cell::new(None);
     let fast_slot: Rc<RefCell<Option<Rc<dyn Fn()>>>> = Rc::default();
     let tick_fast = fast_slot.clone();
@@ -642,6 +664,12 @@ fn activate(app: &gtk4::Application, summon: Rc<Cell<bool>>) {
                 Msg::PlayNext(t) => {
                     started.set(true);
                     tick_player.play_next(&t);
+                }
+                Msg::RadioMix(mix) => {
+                    let n = tick_player.queue_radio(mix);
+                    tick_qdrawn.set(u64::MAX);
+                    let note = if n > 0 { format!("Radio started: {n} songs like this one are up next.") } else { "YouTube didn't send a mix for this song. Try another.".to_string() };
+                    call(&tick_web, "note", &[serde_json::json!(note)]);
                 }
                 Msg::Lyrics(v) => call(&tick_web, "lyrics", &[v]),
                 Msg::InfoStep(step) => call(&tick_web, "infostep", &[step]),
@@ -712,6 +740,15 @@ fn activate(app: &gtk4::Application, summon: Rc<Cell<bool>>) {
                 call(&tick_web, "leveler", &[serde_json::json!(db)]);
             }
             tick_player.read_leveler();
+        }
+        // Q-8: send the queue when it changed and the unit can be seen.
+        if tick_qon.get() && win.is_visible() {
+            let g = tick_player.queue_gen();
+            if tick_qdrawn.get() != g {
+                tick_qdrawn.set(g);
+                let view = if remote_mode { serde_json::json!({ "remote": true }) } else { tick_player.queue_view(60) };
+                call(&tick_web, "queue", &[view]);
+            }
         }
         tick_remote.set_watching(win.is_visible());
         if win.is_visible() || tick_midi.devices.lock().map(|d| !d.is_empty()).unwrap_or(false) {
